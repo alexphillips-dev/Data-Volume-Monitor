@@ -28,6 +28,7 @@ fi
 DATABASEDIR=$(/etc/rc.d/rc.vnstat database_path) || exit 1
 php "$DOCROOT/include/dvm_outcome_store.php" clear || exit $?
 /etc/rc.d/rc.vnstat remove_database || exit 1
+rm -f /var/run/dvm/purge.json /var/run/dvm/restore-status || exit 1
 
 echo "Deleting existing configuration files and folders..."
 rm -f $BOOT/dvm.cfg

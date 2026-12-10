@@ -1,0 +1,2 @@
+# Data Volume Monitor obsolete interface retention
+12 * * * * /usr/local/emhttp/plugins/dvm/scripts/clean_db --auto 2>&1 | logger -t dvm-purge

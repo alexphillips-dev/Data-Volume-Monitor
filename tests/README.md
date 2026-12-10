@@ -95,6 +95,8 @@ integration.
 | Automated package and regression gates | `test_validation.py`: matching candidate, stale source, corrupt dependencies/sidecars, version mismatch, ignored tracked files and packaged local secrets |
 | Release channels and preparation | `test_channels.py` and `test_prepare_release.py` cover canonical main/dev URLs, wrong/mixed channels, installed metadata, detached context, version ordering and isolated candidate preparation; `release_metadata.php` covers strict installed metadata and safe display. |
 | Primary threshold table | `primary-threshold-table.php` renders the production fragment with the real configuration mappings, checks all eight rows and 48 field identities, preserves saved/missing workload selections through simulated Apply/reload, and checks disabled defaults and units. `threshold-status.mjs` runs the production status function for all primary and secondary fields, including color transitions, uint64 boundaries, and accessible descriptions. |
+| Collection freshness and recovery conflicts | `test_vnstat_binary.py`, `test_threshold.php`, `polling.mjs`, and `test_notifier.py` cover prior periods, stale samples, last-collection display, and blocked Docker/VM recovery checks and retries. |
+| Purge and backup validation | `purge-retention.php` checks observed absence, reappearance, and delayed observations. `test_vnstat_binary.py` covers preview revalidation, protected interfaces, actual removal and partial failures, plus SQLite/vnStat validation and fallback on copied databases. |
 
 Native vnStat tests select the active dependency from the manifest. They compare
 the shared structured evaluator, the 2.14 command's alert result, and the legacy

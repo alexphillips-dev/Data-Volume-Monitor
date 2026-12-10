@@ -5,10 +5,7 @@ namespace NativeReports;
 use SimpleXMLElement;
 require __DIR__ . '/../../source/usr/local/emhttp/plugins/dvm/include/dvm_report_escape.php';
 $root = dirname(__DIR__, 2) . '/source/usr/local/emhttp/plugins/dvm/include/';
-$threshold = file_get_contents($root . 'dvm_threshold.php');
-$threshold = preg_replace('/^<\?php\s*/', '', $threshold);
-$threshold = substr($threshold, 0, strpos($threshold, "if (PHP_SAPI === 'cli'"));
-eval('namespace NativeReports;' . $threshold);
+require $root . 'dvm_threshold.php';
 $report = file_get_contents($root . 'dvm_report.php');
 $report = preg_replace('/^<\?\s*/', '', $report);
 $report = preg_replace('/require_once [^;]+;/', '', $report);
@@ -27,6 +24,13 @@ function exec($command, &$output, &$status) {
 function shell_exec($command) {
     if ($command === 'find /sys/class/net/ -type l 2>/dev/null') return '/sys/class/net/lo';
     throw new \RuntimeException('Unexpected fixture shell query: ' . $command);
+}
+function dvm_threshold_evaluate($iface, $period, $limit, $unit, $mode) {
+    return \dvm_threshold_evaluate($iface, $period, $limit, $unit, $mode, function ($command) {
+        $output = [];
+        exec($command, $output, $status);
+        return [implode("\n", $output), $status];
+    });
 }
 $dvm_config_primary = 'lo'; $dvm_config_vifaces = 'enable'; $dvm_config_oifaces = 'enable';
 $dvm_config_match_virts = 'disable'; $dvm_config_footerformat = 'h';

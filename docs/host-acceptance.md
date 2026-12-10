@@ -83,6 +83,8 @@ Do not force a downgrade or remove the plugin to bypass that result.
 - [ ] Exercise a safe query/connection failure. Confirm prior valid values are
   marked stale, the last-success time does not advance on failure, and recovery
   produces a fresh sample. Restore the host's normal state afterward.
+- [ ] On copied history, verify an old sample is labeled stale and a missing
+  current period displays a dash. Compare the collection time with vnStat.
 
 ## Diagnostics, editor, and automation
 
@@ -97,6 +99,9 @@ Do not force a downgrade or remove the plugin to bypass that result.
 - [ ] For a deliberately failed disposable action, inspect its recorded result.
   Confirm an explicit retry repeats failed components only and rejects stale
   configuration/threshold state. Repeated polling must not retry automatically.
+- [ ] Configure two disposable rules that request opposing actions for the
+  same workload. Confirm Service Check shows the blocked recovery and that a
+  real check and an explicit retry defer it while the other rule is active.
 - [ ] Confirm an interrupted or unconfirmed action attempt is visibly distinct
   from success and is not automatically replayed.
 
@@ -115,6 +120,9 @@ successful real workload action.
   checksum metadata; record any restoration or syslog warning.
 - [ ] Validate retained-generation recovery only on copied data or a disposable
   host. Never corrupt the only live database or backup to test fallback.
+- [ ] On a disposable installation, preview a purge, change the eligible set,
+  and confirm the old preview is rejected. Test one confirmed removal and
+  verify both the persisted database result and the reported result.
 - [ ] If persistence is disabled for a separate test, confirm the owned hook is
   removed and document the expected lack of reboot history persistence.
 

@@ -6,7 +6,11 @@
 
     function statusText(state) {
         var updated = state.lastSuccess === null ? null : new Date(state.lastSuccess).toLocaleTimeString();
+        var collected = state.collectedAt ? 'Last collected ' + new Date(state.collectedAt * 1000).toLocaleString() + '.' : '';
+        if (state.phase === 'stale' && collected) return 'Data is stale. ' + collected;
+        if (state.phase === 'stale' && state.collectionReported) return 'Collection time is unavailable.';
         if (state.phase === 'stale') return updated ? 'Data is stale. Last updated ' + updated + '.' : 'Data unavailable. No successful update yet.';
+        if (collected) return collected;
         if (updated) return 'Updated ' + updated + '.';
         return 'Loading data...';
     }
@@ -22,12 +26,13 @@
     function create(options) {
         if (controllers[options.key]) controllers[options.key].stop();
         var active = false, busy = false, generation = 0, timer = null;
-        var handles = [], lastSuccess = null, phase = 'loading';
+        var handles = [], lastSuccess = null, collectedAt = null, collectionReported = false, phase = 'loading';
         var interval = Math.max(1000, Number(options.interval) || 30000);
         var timeout = Math.max(1000, Math.min(Number(options.timeout) || 15000, 60000));
 
         function state() {
-            if (options.onState) options.onState({phase:phase, lastSuccess:lastSuccess, pending:busy});
+            if (options.onState) options.onState({phase:phase, lastSuccess:lastSuccess, collectedAt:collectedAt,
+                collectionReported:collectionReported, pending:busy});
         }
 
         function clearTimer() {
@@ -55,7 +60,11 @@
                         if (options.validate && !options.validate(responses)) throw new Error('Invalid response');
                         options.render(responses);
                         lastSuccess = Date.now();
-                        phase = 'fresh';
+                        var measurements = Object.keys(responses).map(function (key) { return responses[key].success; });
+                        var sample = measurements.find(function (result) { return result && typeof result.collectedAt === 'number'; });
+                        collectedAt = sample ? sample.collectedAt : null;
+                        collectionReported = measurements.some(function (result) { return result && typeof result.sampleStale === 'boolean'; });
+                        phase = measurements.some(function (result) { return result && result.sampleStale === true; }) ? 'stale' : 'fresh';
                     } catch (error) {
                         phase = 'stale';
                     }

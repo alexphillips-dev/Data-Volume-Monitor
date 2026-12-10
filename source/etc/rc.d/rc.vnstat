@@ -58,7 +58,7 @@ vnstat_start() {
     return 1
   fi
   echo "Starting DVM service..."
-  /usr/sbin/vnstatd --config "$CONFIGFILE" --daemon || return $?
+  /usr/sbin/vnstatd --config "$CONFIGFILE" --daemon 8>&- || return $?
   for ((attempt=0; attempt<5; attempt++)); do
     check_daemon || return 1
     if [ "$DVM_RUNNING" -eq 1 ]; then
@@ -125,7 +125,11 @@ backup_db() {
     local database_stage="$PLGPATH/vnstat.db.tmp.$$"
     local metadata_stage="$PLGPATH/vnstat.db.path.tmp.$$"
     local digest
-    if ! cp -f "$DATABASEFILE" "$database_stage"; then
+    if [ -s "$DATABASEFILE-wal" ]; then
+      echo "ERROR: The stopped vnStat database still has uncheckpointed WAL data; previous backups were retained." >&2
+      return 1
+    fi
+    if ! cp -f "$DATABASEFILE" "$database_stage" || ! verify_database "$database_stage"; then
       rm -f -- "$database_stage"
       return 1
     fi
@@ -152,6 +156,33 @@ backup_db() {
   fi
 }
 
+verify_database() {
+  local database=$1 result status=0 companion
+  local -a scratch_files=()
+  if ! command -v sqlite3 >/dev/null 2>&1; then
+    echo "ERROR: SQLite command-line tools are required to verify DVM database backups." >&2
+    return 1
+  fi
+  if [ -s "$database-wal" ] || [ -s "$database-journal" ]; then
+    echo "ERROR: A database backup must be readable without a separate SQLite journal." >&2
+    return 1
+  fi
+  # Even read-only SQLite opens can create coordination files for a WAL-mode
+  # database. These validations run under the database operation lock.
+  for companion in "$database-wal" "$database-shm"; do
+    [ ! -L "$companion" ] || return 1
+    if [ ! -e "$companion" ]; then scratch_files+=("$companion"); fi
+  done
+  if ! result=$(sqlite3 -batch -bail -readonly "$database" 'PRAGMA quick_check;' 2>/dev/null) ||
+     [ "$result" != ok ] ||
+     ! vnstat --config "$CONFIGFILE" --db "$database" --dbiflist 1 >/dev/null 2>&1; then
+    echo "ERROR: The DVM database failed SQLite or vnStat validation." >&2
+    status=1
+  fi
+  if [ "${#scratch_files[@]}" -gt 0 ]; then rm -f -- "${scratch_files[@]}" || status=1; fi
+  return "$status"
+}
+
 backup_pair_valid() {
   local database=$1 metadata_file=$2 allow_legacy=${3:-0}
   local digest metadata=()
@@ -169,6 +200,7 @@ backup_pair_valid() {
   else
     return 1
   fi
+  verify_database "$database"
 }
 
 preserve_previous_backup() {
@@ -211,7 +243,7 @@ restore_database_from() {
     [ "${digest%% *}" == "$expected_digest" ] || status=1
   fi
   if [ "$status" -eq 0 ]; then
-    chown root:root "$restore_stage" && chmod 644 "$restore_stage" || status=1
+    verify_database "$restore_stage" && chown root:root "$restore_stage" && chmod 644 "$restore_stage" || status=1
   fi
   if [ "$status" -eq 0 ]; then
     # Keep a runtime database that appeared while the verified copy was staged.
@@ -221,6 +253,21 @@ restore_database_from() {
   return "$status"
 }
 
+record_restore_status() {
+  local result=$1 state_dir=/var/run/dvm temporary
+  mkdir -p "$state_dir" || return 1
+  temporary=$(mktemp "$state_dir/.restore-status.XXXXXX") || return 1
+  if ! printf '%s\n' "$result" > "$temporary" ||
+     ! chmod 644 "$temporary" || ! mv -f -- "$temporary" "$state_dir/restore-status"; then
+    rm -f -- "$temporary"
+    return 1
+  fi
+}
+
+restore_result() {
+  record_restore_status "$1" || logger -t dvm "Unable to record database restore status."
+}
+
 restore_db() {
   [ "$BACKUPDB" == "enable" ] && [ ! -e "$DATABASEFILE" ] && [ ! -L "$DATABASEFILE" ] || return 0
   local invalid=0
@@ -228,8 +275,11 @@ restore_db() {
     if backup_pair_valid "$PLGPATH/vnstat.db" "$PLGPATH/vnstat.db.path" 1; then
       if [ "$DVM_BACKUP_PATH" == "$DATABASEFILE" ]; then
         echo "Restoring the current verified DVM database backup..."
-        restore_database_from "$PLGPATH/vnstat.db" "$DVM_BACKUP_DIGEST"
-        return $?
+        if restore_database_from "$PLGPATH/vnstat.db" "$DVM_BACKUP_DIGEST"; then
+          restore_result current
+          return 0
+        fi
+        invalid=1
       fi
     else
       invalid=1
@@ -237,7 +287,7 @@ restore_db() {
   fi
   if [ -f "$PLGPATH/vnstat.previous.tar" ] && [ ! -L "$PLGPATH/vnstat.previous.tar" ]; then
     local stage_dir status=0 restored=0
-    stage_dir=$(mktemp -d "$PLGPATH/.dvm-restore.XXXXXX") || return 1
+    stage_dir=$(mktemp -d "$PLGPATH/.dvm-restore.XXXXXX") || { restore_result failed; return 1; }
     # Extract only the two named streams; no archive paths are materialized.
     tar -xOf - vnstat.db < "$PLGPATH/vnstat.previous.tar" > "$stage_dir/vnstat.db" 2>/dev/null || status=1
     tar -xOf - vnstat.db.path < "$PLGPATH/vnstat.previous.tar" > "$stage_dir/vnstat.db.path" 2>/dev/null || status=1
@@ -251,11 +301,15 @@ restore_db() {
     fi
     rm -f -- "$stage_dir/vnstat.db" "$stage_dir/vnstat.db.path"
     rmdir -- "$stage_dir"
-    if [ "$restored" -eq 1 ]; then return "$status"; fi
+    if [ "$restored" -eq 1 ] && [ "$status" -eq 0 ]; then
+      restore_result previous
+      return 0
+    fi
     [ "$status" -eq 0 ] || invalid=1
   fi
   if [ "$invalid" -eq 1 ]; then
     echo "ERROR: No verified DVM backup matches the configured database location; restoration cancelled." >&2
+    restore_result failed
     return 1
   fi
   return 0
@@ -306,6 +360,12 @@ write_config() {
     fi
   fi
 
+  if [ "$SERVICE" == "enable" ] && [ "$AUTOPURGE" == "enable" ]; then
+    cp -f "$DOCROOT/misc/dvm-purge.cron" /boot/config/plugins/dynamix/dvm-purge.cron || return 1
+  else
+    rm -f /boot/config/plugins/dynamix/dvm-purge.cron /var/run/dvm/purge.json || return 1
+  fi
+
   if [ ! "$CRONINT" == "disable" ]; then
     if [ ! -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron ]; then
       echo "Adding DVM custom alarms script to crontab (${CRONINT})..."
@@ -349,6 +409,15 @@ write_config() {
   update_cron || return 1
   sleep 1
 }
+
+# Serialize database mutations with manual and automatic cleanup. Status
+# remains callable by the retention worker while it holds this lock.
+case "$1" in
+  start|stop|restart|reload|remove_database|write_config|backup_db)
+    exec 8>/var/lock/dvm-database.lock || exit 1
+    flock -w 30 8 || { echo "ERROR: Another DVM database operation is running." >&2; exit 1; }
+    ;;
+esac
 
 case "$1" in
   'start')

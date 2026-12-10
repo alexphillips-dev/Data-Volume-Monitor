@@ -1,6 +1,7 @@
 <?php
 namespace ReportAvailabilityTest;
 require_once __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_report_escape.php';
+require_once __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_samples.php';
 $source = file_get_contents(__DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_report.php');
 $source = preg_replace('/^<\?\s*/', '', $source);
 $source = preg_replace('/require_once [^;]+;/', '', $source);
@@ -12,6 +13,7 @@ eval('namespace ReportAvailabilityTest; use \\SimpleXMLElement;'.$definitions);
 $failure = '';
 function query_result($command) {
     global $failure;
+    if (strpos($command, '--showconfig') !== false) return ["SaveInterval 1\nUpdateInterval 20\nMonthRotate 1\nMonthRotateAffectsYears 0\nUseUTC 0", 0];
     if (strpos($command, '--dbiflist') !== false) {
         return $failure === 'interfaces' ? ['', 1] : ['Interfaces in database: eth0 eth1', 0];
     }
@@ -19,7 +21,8 @@ function query_result($command) {
         if ($failure === 'xml' || ($failure === 'partial' && strpos($command, 'eth1') !== false)) return ['', 1];
         if ($failure === 'malformed') return ['not XML', 0];
         if ($failure === 'missing-traffic') return ['<vnstat xmlversion="2"><interface /></vnstat>', 0];
-        return ['<vnstat xmlversion="2"><interface><traffic><hours><hour><rx>10</rx><tx>20</tx></hour></hours></traffic></interface></vnstat>', $failure === 'xml-exit-error' ? 1 : 0];
+        $now = time();
+        return ['<vnstat xmlversion="2"><interface name="eth0"><updated><timestamp>'.$now.'</timestamp></updated><traffic><hours><hour><timestamp>'.$now.'</timestamp><rx>10</rx><tx>20</tx></hour></hours></traffic></interface></vnstat>', $failure === 'xml-exit-error' ? 1 : 0];
     }
     if (strpos($command, 'find /sys') !== false) return ["/sys/class/net/eth0\n/sys/class/net/eth1", 0];
     if ($failure === 'textquery' || ($failure === 'imagequery' && strpos($command, 'vnstati ') === 0)) return ['query failed', 1];

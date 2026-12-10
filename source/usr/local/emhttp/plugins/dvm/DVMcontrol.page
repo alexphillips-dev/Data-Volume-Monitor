@@ -41,9 +41,8 @@ foreach (['Network interface' => $dvm_interface_inventory, 'Docker' => $dvm_dock
     }
 }
 
-if($dvm_config_running && $dvm_config_autopurge == "enable") {
-    shell_exec("/usr/local/emhttp/plugins/dvm/scripts/clean_db");
-}
+$dvm_last_backup = @filemtime('/boot/config/plugins/dvm/vnstat.db');
+$dvm_restore_status = trim((string)@file_get_contents('/var/run/dvm/restore-status', false, null, 0, 32));
 
 $custom_iface_string = "{$dvm_config_custom1_interface};{$dvm_config_custom2_interface};{$dvm_config_custom3_interface};{$dvm_config_custom4_interface};{$dvm_config_custom5_interface};{$dvm_config_custom6_interface}";
 $custom_iface_array = explode(";", trim($custom_iface_string)) ?? [];
@@ -124,6 +123,16 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
         <p>Set to <strong>'No'</strong> to always start with a fresh DVM database on system reboot.</p>
         <p>In case of a power outage the last available database remaining on the flash drive will be restored (when enabled).</p>
     </blockquote>
+
+    <dl>
+        <dt>Last database backup</dt>
+        <dd><?=$dvm_last_backup ? gmdate('Y-m-d H:i:s', $dvm_last_backup).' UTC' : 'No backup saved';?></dd>
+        <?if ($dvm_restore_status === 'failed'):?>
+        <dt>Database restore</dt><dd class="red-text">Restore failed. See the system log for details.</dd>
+        <?elseif (in_array($dvm_restore_status, ['current', 'previous'], true)):?>
+        <dt>Database restore</dt><dd><?=$dvm_restore_status === 'previous' ? 'Restored from the previous backup.' : 'Restored from the latest backup.';?></dd>
+        <?endif;?>
+    </dl>
 
     <dl>
         <dt>
@@ -232,8 +241,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </dl>
 
     <blockquote class="inline_help">
-        <p>This setting controls if network interfaces that are in the database, but no longer exist on the system, should be removed from the database automatically.</p>
-        <p>You can also manually purge any removed network interfaces and their recorded data volume information from the database using the <strong>'Purge Database'</strong> button at the bottom of this page.</p>
+        <p>When enabled, DVM checks hourly while the service is running. It removes eligible history after seven days of observed absence. The primary interface and interfaces selected for secondary thresholds are protected.</p>
     </blockquote>
 
     <dl>
@@ -403,7 +411,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </dl>
 
     <blockquote class="inline_help">
-    <p><strong>Purge Database</strong> cleans no longer existing network interfaces and their recorded data volume information from the database.</p>
+    <p><strong>Purge Database</strong> previews the absent interfaces whose traffic history can be removed.</p>
     </blockquote>
 </form>
 
@@ -659,8 +667,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     <blockquote class="inline_help">
     <p>This settings table allows you to configure secondary thresholds and user actions for different network interfaces.</p>
     <p><strong>Please <u>do not</u> use your primary network interface in this section, as any settings made in this section will have no effect on your primary network interface.</strong></p>
-    <p>It is possible to configure <u>two or more secondary thresholds</u> using the <u>same combination of network interface, traffic direction and timespan</u>, but the status color of the interface will then be based on the first alarm.</p>
-    <p>For example for two alarms both using interface 'eth1', 'inbound' and 'hour': the dashboard will show the status color for the first alarm, but the notifications and actions will run for both and independently of each other.</p>
+    <p>Multiple secondary rules can monitor the same interface, direction, and period. The report gives priority to exceeded rules, then to unavailable rules. Recovery for a Docker container or VM is deferred while another rule blocks it.</p>
     </blockquote>
 
     <dl>
@@ -682,7 +689,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 
 <p>Service Check only diagnoses the current configuration and thresholds. Test Configured Actions can run real workloads, custom functions, and notifications using saved settings.</p>
 <h3>Configured action outcomes</h3>
-<p>Action results refresh every 30 seconds. Retry runs only recorded failures after checking the current configuration and threshold again.</p>
+<p>Action results refresh every 30 seconds. Retry checks the current rules and runs eligible failed or deferred components.</p>
 <p id="dvm_outcomes_status" role="status" aria-live="polite"></p>
 <div style="overflow-x:auto">
 <table class="tablesorter"><thead><tr><th>Rule</th><th>Interface</th><th>Threshold state</th><th>Result</th><th>Last attempt</th><th>Actions</th></tr></thead><tbody id="dvm_outcomes_body"></tbody></table>
@@ -746,8 +753,30 @@ function ResetAll(){
     openBox('/usr/local/emhttp/plugins/dvm/scripts/resetall', 'DVM Reset All', 600, 600, true);
 }
 function CleanDB(){
-    $('#command').val('');
-    openBox('/usr/local/emhttp/plugins/dvm/scripts/clean_db', 'DVM Database Purger', 600, 600, true);
+    const button = $('#CLEANDB');
+    button.prop('disabled', true);
+    $.ajax({
+        url: '/plugins/dvm/include/dvm_purge_preview.php',
+        dataType: 'json',
+        timeout: 15000
+    }).done(function (preview) {
+        if (!preview || !Array.isArray(preview.interfaces) ||
+            typeof preview.token !== 'string' || !/^[a-f0-9]{64}$/.test(preview.token) || preview.token.length !== 64) {
+            alert('Unable to preview interface history.');
+            return;
+        }
+        if (!preview.interfaces.length) {
+            alert('No absent interfaces are eligible for cleanup.');
+            return;
+        }
+        if (confirm('Permanently remove traffic history for these interfaces?\n\n' + preview.interfaces.join('\n'))) {
+            openBox('/usr/local/emhttp/plugins/dvm/scripts/clean_db ' + preview.token, 'Purge Database Results', 600, 600, false);
+        }
+    }).fail(function (request) {
+        alert(request.responseJSON?.error || 'Unable to preview interface history.');
+    }).always(function () {
+        button.prop('disabled', false);
+    });
 }
 function ManualCheck(){
     openBox('/usr/local/emhttp/plugins/dvm/scripts/manual_check', 'DVM Manual Check', 600, 600, false);
@@ -773,6 +802,7 @@ $(function() {
 
     $('#RESTART').click(Restart);
     $('#MANUALCHECK').click(ManualCheck);
+    $('#CLEANDB').click(CleanDB);
     var actionOutcomes = DVMOutcomes.create($('#dvm_outcomes_body'), $('#dvm_outcomes_status'));
     $('#TESTACTIONS').click(actionOutcomes.testActions);
     $('#REFRESHOUTCOMES').click(actionOutcomes.refresh);
@@ -780,11 +810,9 @@ $(function() {
     if (typeof swal === "function") {
         $('#RESETCONF').click(function(){ swal({title:"Are you sure?",text:"DVM configuration will be returned to the default state.<br>DVM database <u>will not be wiped</u> of any of its contents!",type:"warning",html:true,showCancelButton:true}, ResetConfig); });
         $('#RESETALL').click(function(){ swal({title:"Are you sure?",text:"DVM configuration will be returned to the default state.<br>DVM database <u>will be wiped</u> of all of its contents!",type:"warning",html:true,showCancelButton:true}, ResetAll); });
-        $('#CLEANDB').click(function(){ swal({title:"Are you sure?",text:"All not currently existing network interfaces <u>and all their recorded data volume information</u> will be removed from the DVM database!",type:"warning",html:true,showCancelButton:true}, CleanDB); });
     } else {
         $('#RESETCONF').click(ResetConfig);
         $('#RESETALL').click(ResetAll);
-        $('#CLEANDB').click(CleanDB);
     }
 
     $('#SERVICE').change(checkRUNNING);

@@ -39,6 +39,7 @@ ACTIONS_SNAPSHOT=""
 trap '[ -z "$ACTIONS_SNAPSHOT" ] || rm -f -- "$ACTIONS_SNAPSHOT"' EXIT
 RETRY_HANDLED=0
 RUN_EXIT=0
+declare -A RULE_RESULTS DOCKER_HOLDS VM_HOLDS
 
 # Cron, manual checks and explicit retries share one lock.
 exec 9>/var/lock/dvm-notify.lock || exit 1
@@ -78,16 +79,27 @@ elif [ "$PROCESS_STATUS" -ne 0 ]; then
     exit 1
 fi
 
-dvm_preview_rule() {
-    local state="$1" marker="$2" actions notifications transition=no
-    if [ "$state" == exceeded ]; then
-        actions="$BADACTIONS"; notifications="$BADNOTIFY"
-        [ -f "$marker" ] || transition=yes
-    else
-        actions="$GOODACTIONS"; notifications="$GOODNOTIFY"
-        [ -f "$marker" ] && transition=yes
+dvm_measure_rule() {
+    local rule="$1" alarm="$2" iface="$3" period="$4" mode="$5" limit="$6" unit="$7"
+    local docker_stop="$9" vm_stop="${11}" result=error
+    if [ "$limit" == -1 ]; then
+        RULE_RESULTS[$rule]=disabled
+        return
     fi
-    echo "DRY RUN: ${state}; new transition: ${transition}; actions: ${actions}; notifications: ${notifications}. No actions or state changes performed."
+    if [ -n "$iface" ] && [ "$iface" != noiface ] && [ -e "/sys/class/net/${iface}" ] &&
+       { [ "$alarm" == 0 ] || [ "$iface" != "$PRIMARY" ]; }; then
+        if ! result=$(php "$THRESHOLD" "$iface" "$period" "$limit" "$unit" "$mode") && [ "$result" != unavailable ]; then
+            result=error
+        fi
+        if [[ "$result" != normal && "$result" != exceeded && "$result" != unavailable ]]; then result=error; fi
+    fi
+    RULE_RESULTS[$rule]=$result
+    # Unknown results from an applicable stop rule also block recovery until a
+    # fresh measurement establishes that the workload can be brought back.
+    if [ "$BADACTIONS" == enable ] && [ "$result" != normal ]; then
+        if [ -n "$docker_stop" ] && [ "$docker_stop" != disable ]; then DOCKER_HOLDS[$docker_stop]=$rule; fi
+        if [ -n "$vm_stop" ] && [ "$vm_stop" != disable ]; then VM_HOLDS[$vm_stop]=$rule; fi
+    fi
 }
 
 # Return failure for a failed query, no interfaces, or any failed link change.
@@ -140,12 +152,15 @@ dvm_process_rule() {
         echo "Interface unavailable or primary interface used as secondary; no actions performed."
         return 1
     fi
-    if ! result=$(php "$THRESHOLD" "$iface" "$period" "$limit" "$unit" "$mode") ||
-       [[ "$result" != normal && "$result" != exceeded ]]; then
+    result=${RULE_RESULTS[$rule]}
+    if [ "$result" == unavailable ]; then
+        echo "UNAVAILABLE (STALE SAMPLE OR NO CURRENT PERIOD RECORD - STATE UNCHANGED)"
+        return 1
+    fi
+    if [[ "$result" != normal && "$result" != exceeded ]]; then
         echo "FAILED (INVALID THRESHOLD OR BACKEND DATA - STATE UNCHANGED)"
         return 1
     fi
-    if [ "$DRY_RUN" -eq 1 ]; then dvm_preview_rule "$result" "$marker"; return 0; fi
     case "$period" in h) period_name=hour; period_title=Hour;; d) period_name=day; period_title=Day;; m) period_name=month; period_title=Month;; y) period_name=year; period_title=Year;; esac
     if [ "$mode" == rx ]; then direction=IN; else direction=OUT; fi
     if [ "$result" == exceeded ]; then
@@ -163,6 +178,26 @@ dvm_process_rule() {
         description="The per ${period_name} ${direction}-bound data volume is no longer exceeded."
         notify_kind=normal; notify_subject="Notice ${SUBJECT} (${iface}): ${period_title} ${mode^^} OK"
     fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY RUN: ${result}; new transition: ${transition}; actions: ${actions}; notifications: ${notifications}. No actions or state changes performed."
+        if [ "$transition" == yes ] && [ "$actions" == enable ]; then
+            if [ -n "$docker_target" ] && [ "$docker_target" != disable ]; then
+                printf '  Docker %s %s' "$docker_operation" "$docker_target"
+                if [ "$result" == normal ] && [ -n "${DOCKER_HOLDS[$docker_target]:-}" ]; then
+                    printf ' (deferred by %s)' "${DOCKER_HOLDS[$docker_target]}"
+                fi
+                printf '\n'
+            fi
+            if [ -n "$vm_target" ] && [ "$vm_target" != disable ]; then
+                printf '  VM links %s %s' "$vm_operation" "$vm_target"
+                if [ "$result" == normal ] && [ -n "${VM_HOLDS[$vm_target]:-}" ]; then
+                    printf ' (deferred by %s)' "${VM_HOLDS[$vm_target]}"
+                fi
+                printf '\n'
+            fi
+        fi
+        return 0
+    fi
     if [ -n "$RETRY_RULE" ]; then
         if ! retry_codes=$(php "$OUTCOMES" retry "$rule" "$CONFIG_VERSION" "$result"); then
             echo "Retry rejected: no current matching failed attempt."
@@ -171,7 +206,8 @@ dvm_process_rule() {
         read -r -a codes <<< "$retry_codes"
         [ "${#codes[@]}" -eq 4 ] || return 1
         for component_code in "${!codes[@]}"; do
-            if [[ "${codes[$component_code]}" =~ ^[0-9]+$ ]] && [ "${codes[$component_code]}" -ne 0 ]; then
+            if [ "${codes[$component_code]}" == deferred ] ||
+               { [[ "${codes[$component_code]}" =~ ^[0-9]+$ ]] && [ "${codes[$component_code]}" -ne 0 ]; }; then
                 codes[$component_code]=pending
             fi
         done
@@ -183,6 +219,16 @@ dvm_process_rule() {
             codes[2]=pending
         fi
         [ "$notifications" != enable ] || codes[3]=pending
+    fi
+    if [ "$result" == normal ]; then
+        if [ "${codes[0]}" == pending ] && [ -n "$docker_target" ] && [ -n "${DOCKER_HOLDS[$docker_target]:-}" ]; then
+            echo "Docker start deferred by ${DOCKER_HOLDS[$docker_target]}."
+            codes[0]=deferred
+        fi
+        if [ "${codes[1]}" == pending ] && [ -n "$vm_target" ] && [ -n "${VM_HOLDS[$vm_target]:-}" ]; then
+            echo "VM link recovery deferred by ${VM_HOLDS[$vm_target]}."
+            codes[1]=deferred
+        fi
     fi
     # Revalidate immediately before side effects, still under the notifier lock.
     if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then
@@ -228,11 +274,13 @@ dvm_process_rule() {
         fi
     fi
     if [ "${codes[0]}" != disabled ]; then
-        if [ "${codes[0]}" == 0 ]; then description+=" Docker container '${docker_target}' ${verb} with success."
+        if [ "${codes[0]}" == deferred ]; then description+=" Docker recovery was deferred by another rule."
+        elif [ "${codes[0]}" == 0 ]; then description+=" Docker container '${docker_target}' ${verb} with success."
         else description+=" Docker container '${docker_target}' ${verb} with errors (see SYSLOG)."; fi
     fi
     if [ "${codes[1]}" != disabled ]; then
-        if [ "${codes[1]}" == 0 ]; then description+=" VM '${vm_target}' ${vm_verb} with success."
+        if [ "${codes[1]}" == deferred ]; then description+=" VM link recovery was deferred by another rule."
+        elif [ "${codes[1]}" == 0 ]; then description+=" VM '${vm_target}' ${vm_verb} with success."
         else description+=" VM '${vm_target}' ${vm_verb} with errors (see SYSLOG)."; fi
     fi
     if [ "${codes[2]}" != disabled ]; then
@@ -248,7 +296,9 @@ dvm_process_rule() {
         return 1
     fi
     for component_code in "${codes[@]}"; do
-        if [[ "$component_code" =~ ^[0-9]+$ ]] && [ "$component_code" -ne 0 ]; then final_status=1; fi
+        if [ "$component_code" == deferred ] || { [[ "$component_code" =~ ^[0-9]+$ ]] && [ "$component_code" -ne 0 ]; }; then
+            final_status=1
+        fi
     done
     if [ "$final_status" -eq 0 ]; then echo "OK (${result}; automation outcome recorded)."
     else echo "FAILED (${result}; see Automation Outcomes; explicit retry available)."; fi
@@ -267,23 +317,28 @@ allGoodDockers=("$RXDOCKERHSTART" "$RXDOCKERDSTART" "$RXDOCKERMSTART" "$RXDOCKER
 allBadVMS=("$RXVMHSTOP" "$RXVMDSTOP" "$RXVMMSTOP" "$RXVMYSTOP" "$TXVMHSTOP" "$TXVMDSTOP" "$TXVMMSTOP" "$TXVMYSTOP")
 allGoodVMS=("$RXVMHSTART" "$RXVMDSTART" "$RXVMMSTART" "$RXVMYSTART" "$TXVMHSTART" "$TXVMDSTART" "$TXVMMSTART" "$TXVMYSTART")
 
-echo "--- PRIMARY THRESHOLD CHECKS ---"
-for i in "${!allLimits[@]}"; do
-    dvm_process_rule "primary-${allMetricParameters[$i]}-${allMetricModes[$i]}" 0 "$PRIMARY" "${allMetricParameters[$i]}" "${allMetricModes[$i]}" \
-        "${allLimits[$i]}" "${allUnits[$i]}" "/tmp/${allBadFiles[$i]}" "${allBadDockers[$i]}" "${allGoodDockers[$i]}" \
-        "${allBadVMS[$i]}" "${allGoodVMS[$i]}" "${allBadFunctions[$i]}" "${allGoodFunctions[$i]}" || RUN_EXIT=1
-done
+dvm_each_rule() {
+    local handler="$1" i slot human_time
+    local interface_var time_var mode_var limit_var unit_var stop_var start_var vmstop_var vmstart_var
+    for i in "${!allLimits[@]}"; do
+        "$handler" "primary-${allMetricParameters[$i]}-${allMetricModes[$i]}" 0 "$PRIMARY" "${allMetricParameters[$i]}" "${allMetricModes[$i]}" \
+            "${allLimits[$i]}" "${allUnits[$i]}" "/tmp/${allBadFiles[$i]}" "${allBadDockers[$i]}" "${allGoodDockers[$i]}" \
+            "${allBadVMS[$i]}" "${allGoodVMS[$i]}" "${allBadFunctions[$i]}" "${allGoodFunctions[$i]}" || RUN_EXIT=1
+    done
+    for slot in 1 2 3 4 5 6; do
+        interface_var="CUSTOM${slot}INTERFACE"; time_var="CUSTOM${slot}TIME"; mode_var="CUSTOM${slot}MODE"
+        limit_var="CUSTOM${slot}LIMIT"; unit_var="CUSTOM${slot}UNIT"
+        stop_var="CUSTOM${slot}STOP"; start_var="CUSTOM${slot}START"
+        vmstop_var="CUSTOM${slot}VMSTOP"; vmstart_var="CUSTOM${slot}VMSTART"
+        case "${!time_var}" in h) human_time=hour;; d) human_time=day;; m) human_time=month;; y) human_time=year;; *) human_time=invalid;; esac
+        "$handler" "secondary-${slot}" "$slot" "${!interface_var}" "${!time_var}" "${!mode_var}" "${!limit_var}" "${!unit_var}" \
+            "/tmp/dvm${slot}_${!interface_var}_${!time_var}_bad_${!mode_var}_notified" "${!stop_var}" "${!start_var}" \
+            "${!vmstop_var}" "${!vmstart_var}" "${human_time}_${!mode_var}_reached" "${human_time}_${!mode_var}_normal_again" || RUN_EXIT=1
+    done
+}
 
-echo "--- SECONDARY THRESHOLD CHECKS ---"
-for slot in 1 2 3 4 5 6; do
-    interface_var="CUSTOM${slot}INTERFACE"; time_var="CUSTOM${slot}TIME"; mode_var="CUSTOM${slot}MODE"
-    limit_var="CUSTOM${slot}LIMIT"; unit_var="CUSTOM${slot}UNIT"
-    stop_var="CUSTOM${slot}STOP"; start_var="CUSTOM${slot}START"
-    vmstop_var="CUSTOM${slot}VMSTOP"; vmstart_var="CUSTOM${slot}VMSTART"
-    case "${!time_var}" in h) human_time=hour;; d) human_time=day;; m) human_time=month;; y) human_time=year;; *) human_time=invalid;; esac
-    dvm_process_rule "secondary-${slot}" "$slot" "${!interface_var}" "${!time_var}" "${!mode_var}" "${!limit_var}" "${!unit_var}" \
-        "/tmp/dvm${slot}_${!interface_var}_${!time_var}_bad_${!mode_var}_notified" "${!stop_var}" "${!start_var}" \
-        "${!vmstop_var}" "${!vmstart_var}" "${human_time}_${!mode_var}_reached" "${human_time}_${!mode_var}_normal_again" || RUN_EXIT=1
-done
+dvm_each_rule dvm_measure_rule
+echo "--- THRESHOLD CHECKS ---"
+dvm_each_rule dvm_process_rule
 if [ -n "$RETRY_RULE" ] && [ "$RETRY_HANDLED" -ne 1 ]; then echo "Retry rule unavailable."; exit 1; fi
 exit "$RUN_EXIT"

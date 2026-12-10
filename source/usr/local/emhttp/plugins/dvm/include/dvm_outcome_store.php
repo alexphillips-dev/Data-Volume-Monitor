@@ -22,6 +22,9 @@ function dvm_outcome_digest($config, $actions) {
 function dvm_outcome_component($name, $code) {
     if ($code === 'disabled') { return ['code' => $code, 'status' => 'disabled', 'reason' => 'Not enabled for this transition.']; }
     if ($code === 'pending') { return ['code' => $code, 'status' => 'pending', 'reason' => 'Attempt started; completion has not been recorded.']; }
+    if ($code === 'deferred' && in_array($name, ['docker', 'vm'], true)) {
+        return ['code' => $code, 'status' => 'deferred', 'reason' => 'Recovery is blocked by another threshold rule. Retry after the blocking rule clears.'];
+    }
     if ((!is_int($code) && !is_string($code)) || !preg_match('/^[0-9]{1,3}$/D', (string)$code) || (int)$code > 255) {
         throw new RuntimeException('Invalid component status');
     }
@@ -51,7 +54,7 @@ function dvm_outcome_read($rule) {
         $components = [];
         foreach (['docker', 'vm', 'custom', 'notification'] as $name) {
             $components[$name] = dvm_outcome_component($name, $record['components'][$name]['code'] ?? null);
-            $failed = $failed || $components[$name]['status'] === 'failed';
+            $failed = $failed || in_array($components[$name]['status'], ['failed', 'deferred'], true);
             $pending = $pending || $components[$name]['status'] === 'pending';
         }
         $record['components'] = $components;
@@ -104,7 +107,7 @@ function dvm_outcome_record($operation, $rule, $digest, $state, $iface, $codes) 
     foreach (array_combine(['docker', 'vm', 'custom', 'notification'], $codes) as $name => $code) {
         $record['components'][$name] = dvm_outcome_component($name, $code);
         $pending = $pending || $record['components'][$name]['status'] === 'pending';
-        $failed = $failed || $record['components'][$name]['status'] === 'failed';
+        $failed = $failed || in_array($record['components'][$name]['status'], ['failed', 'deferred'], true);
     }
     // A begin with no enabled components is still a valid in-progress attempt.
     $record['status'] = $operation === 'begin' ? 'running' : ($failed ? 'failed' : 'success');

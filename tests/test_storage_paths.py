@@ -15,18 +15,22 @@ BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else "bash"
 class StoragePathTests(unittest.TestCase):
     def functions(self):
         source = (ROOT / "source/etc/rc.d/rc.vnstat").read_text()
-        return source[source.index('backup_db() {'):source.index('write_config() {')]
+        functions = source[source.index('backup_db() {'):source.index('write_config() {')]
+        # These fixtures exercise publication/rollback with byte-only databases.
+        # Native SQLite validity is exercised separately with the bundled backend.
+        return functions + '''
+verify_database() { return 0; }
+record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-status"; }
+'''
 
     def test_backup_uses_configured_database(self):
-        source = (ROOT / "source/etc/rc.d/rc.vnstat").read_text()
-        functions = source[source.index('backup_db() {'):source.index('write_config() {')]
         with tempfile.TemporaryDirectory(prefix="dvm-storage-test-") as folder:
             root = Path(folder)
             custom = root / 'custom database'
             backup = root / 'flash backup'
             custom.mkdir(); backup.mkdir()
             (custom / 'vnstat.db').write_bytes(b'custom traffic history')
-            script = f'BACKUPDB=enable\nDATABASEDIR="{custom.as_posix()}"\nDATABASEFILE="$DATABASEDIR/vnstat.db"\nPLGPATH="{backup.as_posix()}"\nsleep() {{ :; }}\n' + functions + '\nbackup_db\n'
+            script = f'BACKUPDB=enable\nDATABASEDIR="{custom.as_posix()}"\nDATABASEFILE="$DATABASEDIR/vnstat.db"\nPLGPATH="{backup.as_posix()}"\nsleep() {{ :; }}\n' + self.functions() + '\nbackup_db\n'
             result = subprocess.run([BASH], input=script, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((backup / 'vnstat.db').is_file(), 'Custom database was not backed up')

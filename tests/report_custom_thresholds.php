@@ -11,6 +11,10 @@ function dvm_getXMLforInterface($iface) {
 }
 function dvm_isExistingInterface($iface) { return true; }
 function dvm_humanFileSize($size) { return (string)$size; }
+function dvm_report_collected_label($iface) { return ''; }
+function dvm_report_volume($xml, $period, $direction) {
+    return $period === 'h' ? (string)$xml->interface->traffic->hours->hour->{$direction} : '—';
+}
 function dvm_checkAgainstLimits($iface, $time, $limit, $unit, $mode, $str) {
     if ($limit === '-1') return $str;
     return "<span class='".((int)$str > (int)$limit ? 'red-text' : 'green-text')."'>$str</span>";

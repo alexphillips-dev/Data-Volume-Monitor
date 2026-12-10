@@ -28,13 +28,20 @@ class Fixture:
         self.record = self.root / "record"
         cfg = (ROOT / "source/usr/local/emhttp/plugins/dvm/default.cfg").read_text()
         (self.root / "config").write_text(cfg + '\nBADNOTIFY=enable\nBADACTIONS=enable\nRXLIMITH=1\nRXUNITH=B\n' + overrides, newline="\n")
-        payload = {"interfaces": [{"name": "eth0", "alert": {"type": "hour", "limit": {"exceeded": state == "exceeded", "condition": "rx", "limit_bytes": 1, "used_bytes": 2 if state == "exceeded" else 0}}}]}
+        now = int(time.time())
+        payload = {"interfaces": [{"name": "eth0", "updated": {"timestamp": now}, "alert": {"type": "hour",
+            "hour": {"timestamp": now}, "limit": {"exceeded": state == "exceeded", "condition": "rx", "limit_bytes": 1, "used_bytes": 2 if state == "exceeded" else 0}}}]}
         if state == "malformed":
             payload = {"interfaces": []}
         (self.root / "query.json").write_text(json.dumps(payload))
         runner = "<?php\nrequire " + json.dumps(HELPER.as_posix()) + ";\n"
         runner += "$args = array_slice($argv, 1); $runner = function ($command) { return [file_get_contents(__DIR__.'/query.json'), " + str(query_status) + "]; };\n"
-        runner += "$state = dvm_threshold_evaluate($args[0], $args[1], $args[2], $args[3], $args[4], $runner); echo $state; exit($state === 'error' ? 3 : 0);\n"
+        runner += r'''$backend = function ($command) use ($runner) {
+    if (strpos($command, '--showconfig') !== false) return ["SaveInterval 1\nUpdateInterval 20\nMonthRotate 1\nMonthRotateAffectsYears 0\nUseUTC 0", 0];
+    return $runner($command);
+};
+'''
+        runner += "$state = dvm_threshold_evaluate($args[0], $args[1], $args[2], $args[3], $args[4], $backend); echo $state; exit(in_array($state, ['error', 'unavailable'], true) ? 3 : 0);\n"
         (self.root / "runner.php").write_text(runner)
         script = (ROOT / "source/usr/sbin/dvm-notify").read_text()
         script = script.replace('/tmp/', self.root.as_posix() + '/tmp/')
@@ -85,6 +92,7 @@ class Fixture:
         payload = json.loads(path.read_text())
         payload['interfaces'][0]['name'] = iface
         payload['interfaces'][0]['alert']['type'] = period
+        payload['interfaces'][0]['alert'][period] = {'timestamp': int(time.time())}
         payload['interfaces'][0]['alert']['limit']['condition'] = mode
         path.write_text(json.dumps(payload))
 
@@ -178,6 +186,46 @@ class ConcurrencyTests(unittest.TestCase):
         try:
             self.assertNotEqual(fixture.run().returncode, 0)
             self.assertEqual(fixture.output(), '')
+        finally:
+            fixture.close()
+
+    def test_recovery_waits_for_other_rules_including_on_retry(self):
+        fixture = Fixture(overrides='RXDOCKERHSTOP=test\nRXVMHSTOP=vm\nRXLIMITD=1\nRXUNITD=B\n'
+                                   'RXDOCKERDSTART=test\nRXVMDSTART=vm\nGOODACTIONS=enable\n')
+        try:
+            (fixture.root / 'tmp/dvm_d_bad_rx_notified').touch()
+            fixture.script = 'day_rx_normal_again() { return 0; }\n' + fixture.script
+            runner = fixture.root / 'runner.php'
+            runner.write_text(runner.read_text().replace(
+                "return $runner($command);", r'''
+                [$json, $status] = $runner($command);
+                $payload = json_decode($json, true);
+                if (strpos($command, "'d'") !== false) {
+                    $alert =& $payload['interfaces'][0]['alert'];
+                    $alert['type'] = 'day';
+                    $alert['day'] = ['timestamp' => time()];
+                    $alert['limit']['exceeded'] = false;
+                }
+                return [json_encode($payload), $status];'''))
+            preview = fixture.run('--dry-run')
+            self.assertIn('Docker start test (deferred by primary-h-rx)', preview.stdout.decode())
+            self.assertIn('VM links up vm (deferred by primary-h-rx)', preview.stdout.decode())
+            self.assertEqual(fixture.output(), '')
+            self.assertNotEqual(fixture.run().returncode, 0)
+            self.assertIn('DOCKER stop test', fixture.output())
+            self.assertNotIn('DOCKER start test', fixture.output())
+            daily = next(row for row in fixture.outcomes() if row['rule'] == 'primary-d-rx')
+            self.assertEqual(daily['components']['docker']['status'], 'deferred')
+            self.assertTrue(daily['retryable'])
+            self.assertNotEqual(fixture.run('--retry', 'primary-d-rx').returncode, 0)
+            self.assertNotIn('DOCKER start test', fixture.output())
+            payload_path = fixture.root / 'query.json'
+            payload = json.loads(payload_path.read_text())
+            payload['interfaces'][0]['alert']['limit']['exceeded'] = False
+            payload_path.write_text(json.dumps(payload))
+            self.assertEqual(fixture.run('--retry', 'primary-d-rx').returncode, 0)
+            self.assertEqual(fixture.output().count('DOCKER start test'), 1)
+            self.assertEqual(fixture.output().count('VIRSH domif-setlink vm vnet0 up'), 1)
         finally:
             fixture.close()
 

@@ -2,8 +2,9 @@
 /* Data Volume Monitor threshold results shared by the UI and notifier.
  * Copyright 2026 alexphillips-dev. Licensed under GPL-2.0.
  */
+require_once __DIR__.'/dvm_samples.php';
 
-function dvm_threshold_decode($json, $iface, $time, $mode)
+function dvm_threshold_decode($json, $iface, $time, $mode, $policy = null, $now = null)
 {
     $periods = ['h' => 'hour', 'd' => 'day', 'm' => 'month', 'y' => 'year'];
     if (!isset($periods[$time]) || !in_array($mode, ['rx', 'tx'], true) || !is_string($json) || strlen($json) > 1048576) {
@@ -33,6 +34,12 @@ function dvm_threshold_decode($json, $iface, $time, $mode)
     }
     if (ltrim((string)$limit['limit_bytes'], '0') === '') {
         return 'error';
+    }
+    $now = $now ?? time();
+    if ($policy === null ||
+        !dvm_sample_fresh(dvm_sample_epoch($interface['updated']['timestamp'] ?? null, $policy), $policy, $now) ||
+        !dvm_sample_in_period($alert[$periods[$time]]['timestamp'] ?? null, $time, $policy, $now)) {
+        return 'unavailable';
     }
     return $limit['exceeded'] ? 'exceeded' : 'normal';
 }
@@ -65,18 +72,11 @@ function dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode, $runner = n
     $command = 'vnstat --config /etc/vnstat/vnstat.conf --json --alert 1 0 ' .
         implode(' ', array_map('escapeshellarg', [$time, $mode, $limit, $unit])) . ' -i ' . escapeshellarg($iface) . ' 2>/dev/null';
     try {
-        if ($runner === null) {
-            $output = [];
-            $status = 1;
-            exec($command, $output, $status);
-            $json = implode("\n", $output);
-        } else {
-            list($json, $status) = $runner($command);
-        }
+        [$json, $status] = ($runner ?? 'dvm_vnstat_query')($command);
         if ($status !== 0) {
             return 'error';
         }
-        return dvm_threshold_decode($json, $iface, $time, $mode);
+        return dvm_threshold_decode($json, $iface, $time, $mode, dvm_sample_policy($runner));
     } catch (\Throwable $error) {
         return 'error';
     }
@@ -85,5 +85,5 @@ function dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode, $runner = n
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     $state = count($argv) === 6 ? dvm_threshold_evaluate($argv[1], $argv[2], $argv[3], $argv[4], $argv[5]) : 'error';
     echo $state . "\n";
-    exit($state === 'error' ? 3 : 0);
+    exit(in_array($state, ['error', 'unavailable'], true) ? 3 : 0);
 }

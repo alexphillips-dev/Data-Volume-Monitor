@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.11.23.04">
+<!ENTITY version   "2026.12.10.01">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.11.23.04-x86_64-1">
-<!ENTITY plgMD5    "f75915597056ed5cfc60a2b9df8bfd59">
+<!ENTITY plgNAME   "dvm-2026.12.10.01-x86_64-1">
+<!ENTITY plgMD5    "1113baf7d1370a41eea8be6cb86bfb34">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,11 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.10.01
+- Show vnStat collection times and distinguish missing traffic from measured zero. Pause threshold transitions and retries for stale samples or missing current-period records.
+- Evaluate workload rules together and show deferred Docker and VM recovery in Service Check and Automation Outcomes.
+- Preview obsolete interface history before removal. Check automatic retention hourly and protect interfaces selected in threshold settings.
+- Verify database integrity and vnStat readability before backup rotation and restore. Show backup time and restore status in Settings.
 ###2026.11.23.04
 - Sync Stable 2026.11.23.03 into Development and restore the dev installer, download, and update URLs.
 ###2026.11.23.03
@@ -248,9 +253,11 @@ rm -rf /etc/vnstat || exit $?
 rm -f /etc/vnstat.conf || exit $?
 rm -f /tmp/dvm*notified || exit $?
 
-if [ -f /boot/config/plugins/dynamix/dvm-notify.cron ] || [ -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron ]; then
+rm -f /var/run/dvm/purge.json /var/run/dvm/restore-status || exit $?
+if [ -f /boot/config/plugins/dynamix/dvm-notify.cron ] || [ -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron ] || [ -f /boot/config/plugins/dynamix/dvm-purge.cron ]; then
     rm -f /boot/config/plugins/dynamix/dvm-notify.cron || exit $?
     rm -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron || exit $?
+    rm -f /boot/config/plugins/dynamix/dvm-purge.cron || exit $?
     sleep 1
     update_cron || exit $?
     sleep 1

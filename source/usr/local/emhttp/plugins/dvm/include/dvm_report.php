@@ -38,7 +38,7 @@ function dvm_humanFileSize($sizeObj,$unit="") {
                 return number_format(($size/1000),2) . " KB";
             return number_format($size) . " B";
         } else {
-            return "-";
+            return "0 B";
         }
     } catch (\Throwable $t) {
         return "-";
@@ -201,6 +201,12 @@ function dvm_getXMLforInterface($iface)
                     if (!isset($xml->interface[0]->traffic[0])) {
                         return dvm_report_query_failed();
                     }
+                    $policy = dvm_report_sample_policy();
+                    $sample = $policy ? dvm_sample_epoch((string)$xml->interface[0]->updated->timestamp, $policy) : null;
+                    $GLOBALS['dvm_report_samples'][$iface] = [
+                        'collectedAt' => $sample,
+                        'sampleStale' => !$policy || !dvm_sample_fresh($sample, $policy, time())
+                    ];
                 } else {
                     return dvm_report_query_failed();
                 }
@@ -220,9 +226,48 @@ function dvm_getXMLforInterface($iface)
     return $xml;
 }
 
+function dvm_report_sample_policy()
+{
+    static $policy;
+    if ($policy === null) {
+        $policy = dvm_sample_policy(function ($command) {
+            return [dvm_report_read_query($command), 0];
+        }) ?? false;
+    }
+    return $policy;
+}
+
+function dvm_report_collected_label($iface)
+{
+    $sample = $GLOBALS['dvm_report_samples'][$iface] ?? [];
+    if (!isset($sample['collectedAt'])) return ' <small>(Collection time unavailable)</small>';
+    $timestamp = $sample['collectedAt'];
+    $label = ($sample['sampleStale'] ? 'Stale. ' : '').'Last collected '.gmdate('Y-m-d H:i:s', $timestamp).' UTC';
+    return ' <small><time datetime="'.gmdate('c', $timestamp).'">'.$label.'</time></small>';
+}
+
+function dvm_report_volume($xml, $period, $direction)
+{
+    $groups = ['5' => ['fiveminutes', 'fiveminute'], 'h' => ['hours', 'hour'], 'd' => ['days', 'day'],
+        'm' => ['months', 'month'], 'y' => ['years', 'year']];
+    [$group, $entry] = $groups[$period];
+    $record = $xml->interface[0]->traffic[0]->{$group}[0]->{$entry}[0] ?? null;
+    if (!isset($record->{$direction}) || !ctype_digit((string)$record->{$direction})) return '—';
+    // Keep retained historical data visible on stale interfaces. Current
+    // interfaces with no entry for this bucket display a missing value.
+    $iface = (string)$xml->interface[0]['name'];
+    $sample = $GLOBALS['dvm_report_samples'][$iface] ?? [];
+    $policy = dvm_report_sample_policy();
+    if ($policy && isset($sample['sampleStale']) && !$sample['sampleStale'] &&
+        !dvm_sample_in_period((string)$record->timestamp, $period, $policy, time())) return '—';
+    return dvm_humanFileSize($record->{$direction});
+}
+
 function dvm_checkAgainstLimits($iface, $time, $limit, $unit, $mode, $str)
 {
-    $state = dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode);
+    $sample = $GLOBALS['dvm_report_samples'][$iface] ?? [];
+    $missing = $str === '—' || ($sample['sampleStale'] ?? false);
+    $state = $missing && (string)$limit !== '-1' ? 'unavailable' : dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode);
     switch ($state) {
         case 'disabled':
             return $str;
@@ -259,20 +304,20 @@ function dvm_get_primary_metrics()
     $xml = dvm_getXMLforInterface($dvm_config_primary);
 
     if($xml) {
-        $trafficTotal[0][0] = dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->rx ?? 0);
-        $trafficTotal[0][1] = dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->tx ?? 0);
+        $trafficTotal[0][0] = dvm_report_volume($xml, "5", "rx");
+        $trafficTotal[0][1] = dvm_report_volume($xml, "5", "tx");
 
-        $trafficTotal[1][0] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->rx ?? 0));
-        $trafficTotal[1][1] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->tx ?? 0));
+        $trafficTotal[1][0] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx"));
+        $trafficTotal[1][1] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx"));
 
-        $trafficTotal[2][0] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->rx ?? 0));
-        $trafficTotal[2][1] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->tx ?? 0));
+        $trafficTotal[2][0] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx"));
+        $trafficTotal[2][1] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx"));
 
-        $trafficTotal[3][0] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->rx ?? 0));
-        $trafficTotal[3][1] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->tx ?? 0));
+        $trafficTotal[3][0] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx"));
+        $trafficTotal[3][1] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx"));
 
-        $trafficTotal[4][0] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->rx ?? 0));
-        $trafficTotal[4][1] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->tx ?? 0));
+        $trafficTotal[4][0] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx"));
+        $trafficTotal[4][1] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx"));
     } else {
         return false;
     }
@@ -454,16 +499,16 @@ function dvm_build_report_light()
                 if($db_iface == $dvm_config_primary) {
                     $tmpStr = "";
 
-                    $tmpStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->rx ?? 0) . "</td>";
-                    $tmpStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->tx ?? 0) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->rx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->tx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->rx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->tx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->rx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->tx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->rx ?? 0)) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->tx ?? 0)) . "</td>";
+                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
+                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx")) . "</td>";
+                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx")) . "</td>";
 
                     if(count($db_ifaces_array) > 1) {
                         $returnStr .= "<tr style='border:2px solid;'>";
@@ -480,27 +525,26 @@ function dvm_build_report_light()
                             }
                         }
                         if ( strpos ( $tmpStr , "red-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else if ( strpos ( $tmpStr , "dvm-threshold-error" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else if ( strpos ( $tmpStr , "green-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) .  $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) .  $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         }
                     } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . "</td>";
+                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
                     }
                     $returnStr .= $tmpStr;
                     $returnStr .= "</tr>";
                 } else if (in_array($db_iface,$custom_iface_array)) {
                     $tmpStr = "";
-                    $tmpStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->rx ?? 0) . "</td>";
-                    $tmpStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->tx ?? 0) . "</td>";
-                    foreach (['h' => ['hours', 'hour'], 'd' => ['days', 'day'],
-                              'm' => ['months', 'month'], 'y' => ['years', 'year']] as $time => $nodes) {
+                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
+                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
+                    foreach (['h', 'd', 'm', 'y'] as $time) {
                         foreach (['rx', 'tx'] as $mode) {
-                            $value = dvm_humanFileSize($xml->interface[0]->traffic[0]->{$nodes[0]}[0]->{$nodes[1]}[0]->{$mode} ?? 0);
+                            $value = dvm_report_volume($xml, $time, $mode);
                             $tmpStr .= "<td>".dvm_checkCustomLimits($db_iface, $time, $mode, $value)."</td>";
                         }
                     }
@@ -516,16 +560,16 @@ function dvm_build_report_light()
                             }
                         }
                         if ( strpos ( $tmpStr , "red-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else if ( strpos ( $tmpStr , "dvm-threshold-error" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else if ( strpos ( $tmpStr , "green-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         } else {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . "</td>";
+                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                         }
                     } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . "</td>";
+                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
                     }
                     $returnStr .= $tmpStr;
                     $returnStr .= "</tr>";
@@ -540,25 +584,25 @@ function dvm_build_report_light()
                                 $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
                             }
                         }
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>". dvm_report_html($db_iface) . $matchedService . "</td>";
+                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>". dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
                     } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . "</td>";
+                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
                     }
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->rx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->tx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->rx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->tx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->rx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->tx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->rx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->tx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->rx ?? 0) . "</td>";
-                    $returnStr .= "<td>". dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->tx ?? 0) . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "h", "rx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "h", "tx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "d", "rx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "d", "tx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "m", "rx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "m", "tx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "y", "rx") . "</td>";
+                    $returnStr .= "<td>". dvm_report_volume($xml, "y", "tx") . "</td>";
                     $returnStr .= "</tr>";
                 }
             } else {
                 $returnStr .= "<tr>";
-                $returnStr .= "<td>". dvm_report_html($db_iface) . "</td>";
+                $returnStr .= "<td>". dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
                 $returnStr .= "<td colspan='10'><i class='dvmorbiconactive fa fa-exclamation-circle' title='Removed or Inactive Interface'></i><em>Error Occured While Querying Network Interface</em></td>";
                 $returnStr .= "</tr>";
             }
@@ -642,24 +686,24 @@ function dvm_build_footer()
     if($xml) {
         switch ($dvm_config_footerformat) {
             case '5':
-                $trafficRx = dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->rx ?? 0);
-                $trafficTx = dvm_humanFileSize($xml->interface[0]->traffic[0]->fiveminutes[0]->fiveminute[0]->tx ?? 0);
+                $trafficRx = dvm_report_volume($xml, "5", "rx");
+                $trafficTx = dvm_report_volume($xml, "5", "tx");
                 break;
             case 'h':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->rx ?? 0));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->hours[0]->hour[0]->tx ?? 0));
+                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx"));
+                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx"));
                 break;
             case 'd':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->rx ?? 0));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->days[0]->day[0]->tx ?? 0));
+                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx"));
+                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx"));
                 break;
             case 'm':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->rx ?? 0));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->months[0]->month[0]->tx ?? 0));
+                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx"));
+                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx"));
                 break;
             case 'y':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->rx ?? 0));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_humanFileSize($xml->interface[0]->traffic[0]->years[0]->year[0]->tx ?? 0));
+                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx"));
+                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx"));
                 break;
         }
     } else {
@@ -707,6 +751,7 @@ if(!empty($_GET["mode"])) {
     try {
         $dvm_retarr = [];
         $dvm_report_data_available = true;
+        $GLOBALS['dvm_report_samples'] = [];
         switch($_GET["mode"]) {
             case "report":
                 $dvm_funcout = dvm_build_report();
@@ -754,6 +799,9 @@ if(!empty($_GET["mode"])) {
         }
         if (isset($dvm_retarr["success"])) {
             $dvm_retarr["success"]["dataAvailable"] = $dvm_report_data_available;
+            if (isset($GLOBALS['dvm_report_samples'][$GLOBALS['dvm_config_primary']])) {
+                $dvm_retarr["success"] += $GLOBALS['dvm_report_samples'][$GLOBALS['dvm_config_primary']];
+            }
         }
     }
     catch (\Throwable $t) {

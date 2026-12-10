@@ -82,6 +82,32 @@ const cases={
         assert.equal(h.elements['#dvm_footer'].content,'first');
         assert.equal(h.elements['#dvm_footer'].attrs['data-dvm-state'],'stale');
     },
+    'successful refreshes preserve the backend collection time and stale status'() {
+        const h = harness();
+        const firstSample = 1750000000;
+        h.resolve(0, {success:{dataAvailable:true,response:'cached sample',collectedAt:firstSample,sampleStale:true}});
+        const target = h.elements['#dvm_footer'];
+        assert.equal(target.attrs['data-dvm-state'], 'stale');
+        assert.match(target.attrs.title, /Last collected/);
+        assert.ok(target.attrs.title.includes(new Date(firstSample * 1000).toLocaleString()));
+        h.tick();
+        h.resolve(1, {success:{dataAvailable:true,response:'new sample',collectedAt:firstSample + 60,sampleStale:false}});
+        assert.equal(target.attrs['data-dvm-state'], 'fresh');
+        assert.equal(target.content, 'new sample');
+    },
+    'outcome responses with a boolean success flag remain fresh'() {
+        const source = `function openOutcomes() {
+            DVMPoll.create({
+                key: 'outcomes',
+                requests: [{key: 'outcomes', validate: data => data.success === true}],
+                render: () => {},
+                onState: state => DVMPoll.annotate($('#outcomes'), null, state)
+            }).start();
+        }`;
+        const h = harness(source, 'openOutcomes');
+        h.resolve(0, {success:true,outcomes:[]});
+        assert.equal(h.elements['#outcomes'].attrs['data-dvm-state'], 'fresh');
+    },
     'metric query failure preserves last valid measurement while threshold-only errors remain fresh'() {
         const h=harness();h.resolve(0,{success:{dataAvailable:true,response:'first'}});
         const target=h.elements['#dvm_footer'], timestamp=target.attrs['data-dvm-last-success'];

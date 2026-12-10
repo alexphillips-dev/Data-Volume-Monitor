@@ -212,6 +212,10 @@ are enabled. The UI refresh interval is separate. Rules have four results:
 Reports aggregate matching custom rules. Confirmed exceeded takes precedence over
 unavailable, which takes precedence over normal. Unknown does not establish that
 traffic is below its limit.
+Thresholds require a recent vnStat collection sample and a record for the current
+period. The age allowance is twice the effective `SaveInterval` plus one
+`UpdateInterval`. A stale or missing record preserves the previous transition
+state and blocks a retry until current data is available.
 
 Exceeded and recovery notifications have separate switches. User actions also
 have separate exceeded and recovery switches. These global switches govern
@@ -230,12 +234,13 @@ is shown as completion unconfirmed and is not replayed automatically.
 
 Use **Retry Failed Actions** for an eligible failed rule after reviewing the
 target workloads and syslog. Retry checks the current configuration, custom
-script contents, and fresh threshold state, and runs only components that
-previously failed. Changed settings, changed threshold state, successful or
+script contents, and fresh threshold state, and runs only failed or deferred
+components. Changed settings, changed threshold state, successful or
 incomplete attempts, and unavailable measurements cannot be retried from an old
 record. A retry is a real workload operation and requires confirmation.
 
-**Service Check** runs diagnostics without executing actions, sourcing the user
+**Service Check** previews workload operations and identifies blocking rules
+without executing actions, sourcing the user
 actions script, sending notifications, or changing transition/outcome state. It
 is also available while the service is stopped. **Test Configured Actions** is
 separate and runs the real notifier after confirmation. It respects normal
@@ -249,7 +254,10 @@ transition guards; it does not force previously consumed transitions to repeat.
   connectivity; they do not shut down or start the guest.
 - **User functions:** execute the matching function from `dvm-user-actions.sh`.
 
-A normal transition follows the rule's configured recovery action. The plugin
+A recovery action is deferred while another active rule for the same workload
+is exceeded or cannot be evaluated and has a stop or disconnect action enabled.
+The outcome identifies the deferred component. Use **Retry Failed Actions**
+after the blocking rule clears. The plugin
 does not track whether a workload had originally been stopped manually.
 Notification runs use a process lock to prevent overlapping cron/manual checks
 from duplicating transition actions.
@@ -274,10 +282,12 @@ their normal meaning.
 
 The footer, dashboard, and report refreshes wait for their current requests to
 settle before scheduling another batch. Requests time out after 15 seconds;
-failed or incomplete measurement queries retain the last valid sample and show
-a stale/error indication with the last successful refresh time. A valid sample
-with an unavailable threshold remains valid traffic data; the threshold itself
-is shown as unknown. Navigating away cancels pending refreshes.
+failed or incomplete measurement queries retain the last valid sample. The
+overview shows when vnStat last collected each interface's data, and the
+dashboard and footer use that collection time for their primary interface. A
+dash indicates a missing period record, while measured zero traffic appears as
+`0 B`. An unavailable threshold remains visible as unknown. Navigating away
+cancels pending refreshes.
 
 Virtual, removed-interface, and matching settings affect available rows before
 filtering. Matching is case-sensitive. Container/VM name matching requires
@@ -365,12 +375,14 @@ The service restores a matching backup when the configured runtime database is m
 is retained. Configuration restore excludes database/SQLite companion files,
 preventing a stale configuration mirror from replacing current traffic history.
 
-New backups bind their source path to a checksum. Before publishing a new backup,
+New backups bind their source path to a checksum. The host's `sqlite3` command
+checks database integrity and vnStat checks readability. Before publishing a new backup,
 the previous valid generation is retained as one archive. Restoration tries the
 current backup first and then the retained generation; each must match the
-configured path and its checksum. An invalid current backup cannot replace a
+configured path and pass checksum and database validation. An invalid current backup cannot replace a
 valid retained generation. A restore is staged and checked before the runtime
 database is created, so a failed copy does not leave a partial database there.
+Settings shows the last backup time and the restore result for the current boot.
 
 Older untagged backups are treated as belonging to the default database location.
 Persistence preserves successfully backed-up data; it cannot reconstruct traffic
@@ -440,12 +452,13 @@ identities together.
 | Restart DVM | Stop, apply configuration, and start; prerequisite failures abort the sequence. |
 | Reset Config | Reset managed settings/action files; retain traffic and selected database directory. |
 | Reset All | Reset settings and clear active database/backup; retain selected database directory. |
-| Purge Database | Remove obsolete interface records, excluding the primary interface. Their traffic records are lost. |
+| Purge Database | Preview absent interfaces, then remove their history after confirmation. The primary interface and interfaces selected for secondary thresholds are protected. |
 | Uninstall | Stop, remove packages, then delete plugin configuration/backups and active database/SQLite companions. |
 
-Automatic purge performs the obsolete-interface cleanup when enabled. Virtual
-interface recreation can leave useful historical records, so consider whether
-to retain them before enabling removal.
+Automatic purge checks hourly while DVM is running. When enabled, it removes
+eligible history after seven days of observed absence. A return, a reboot, or
+an extended gap between checks starts a new grace period. Virtual interface
+recreation can leave useful historical records.
 
 At custom locations, Reset All/uninstall remove known database files while
 leaving directories outside plugin-owned configuration folders in place.
@@ -475,7 +488,7 @@ vnstat --config /etc/vnstat/vnstat.conf --showconfig
 | Unexpected RX/TX | Observation point: physical NIC, bridge, or virtual peer. |
 | Missing workload labels | Matching enabled, discovery succeeds, interface still exists. Virtual names can change. |
 | Action did not run | Correct switch, valid limit/target, actual transition, rule outcome, and syslog. Repeated states are not retries. |
-| Traffic marked stale | Last successful refresh, service/query errors, and connectivity. The retained value is an older sample. |
+| Traffic marked stale | Last vnStat collection time, service/query errors, and connectivity. |
 | History missing after reboot | Persistence, backup validity/path/checksum, effective DatabaseDir, and shutdown backup execution. |
 | Images missing | Try text metrics and check image-generation support. |
 | Save failed | Inspect error, runtime/persistent files, flash space, permissions, and recovery copy before retrying. |

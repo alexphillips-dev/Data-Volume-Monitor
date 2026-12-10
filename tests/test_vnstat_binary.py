@@ -4,6 +4,8 @@ Only a temporary database is used. --initdb exits immediately; no daemon is
 started and no live database or workload is modified.
 """
 import json
+import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -42,7 +44,7 @@ class NativeVnstatTests(unittest.TestCase):
         self.db = self.root / "db/vnstat.db"
         with sqlite3.connect(self.db) as db:
             for table in ("hour", "day", "month", "year"):
-                db.execute(f"INSERT INTO {table}(interface,date,rx,tx) VALUES(1,datetime('now'),0,0)")
+                db.execute(f"INSERT INTO {table}(interface,date,rx,tx) VALUES(1,datetime('now','localtime'),0,0)")
         helper = ROOT / "source/usr/local/emhttp/plugins/dvm/include/dvm_threshold.php"
         self.runner = self.root / "evaluate.php"
         self.runner.write_text("<?php\nrequire " + json.dumps(str(helper)) + ";\n" + r'''
@@ -77,6 +79,122 @@ echo dvm_threshold_evaluate($argv[3], $argv[4], $argv[5], $argv[6], $argv[7], $r
         for name in ('vnstat', 'vnstatd', 'vnstati'):
             result = self.command(name, '--version', check=True)
             self.assertRegex(result.stdout, r'\b2\.14\b')
+
+    def test_old_samples_and_previous_buckets_pause_thresholds(self):
+        self.set_usage(2048)
+        self.assertEqual(self.evaluate(), 'exceeded')
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE interface SET updated='2020-01-01 09:30:00'")
+            db.execute("UPDATE hour SET date='2020-01-01 09:00:00'")
+        self.assertEqual(self.evaluate(), 'unavailable')
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE interface SET updated=datetime('now','localtime')")
+        self.assertEqual(self.evaluate(), 'unavailable')
+        with sqlite3.connect(self.db) as db:
+            db.execute("UPDATE hour SET date=datetime('now','localtime')")
+        self.assertEqual(self.evaluate(), 'exceeded')
+
+    def test_unusable_backups_cannot_replace_or_restore_over_valid_history(self):
+        flash = self.root / 'flash'
+        flash.mkdir()
+        with sqlite3.connect(self.db) as db:
+            db.execute('PRAGMA journal_mode=wal').fetchone()
+        db.close()
+        content = self.db.read_bytes()
+        script = (ROOT / 'source/etc/rc.d/rc.vnstat').read_text()
+        functions = script[script.index('backup_db() {'):script.index('remove_database() {')]
+        functions = functions.replace('/var/run/dvm', str(self.root / 'status'))
+        # Supply the same SQLite integrity query through the standard-library
+        # driver so the fixture works where the SQLite CLI is not installed.
+        sql = self.root / 'quick-check.py'
+        sql.write_text("import sqlite3, sys\nwith sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True) as db:\n"
+                       "    for row in db.execute(sys.argv[2]): print(row[0])\n")
+        prefix = f'''
+BACKUPDB=enable
+PLGPATH='{flash}'
+DATABASEDIR='{self.db.parent}'
+DATABASEFILE='{self.db}'
+CONFIGFILE='{self.config}'
+chown() {{ :; }}
+vnstat() {{ '{self.root / 'vnstat'}' "$@"; }}
+sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
+'''
+        def run(action):
+            return subprocess.run(['bash'], input=prefix + functions + '\n' + action + '\n',
+                                  text=True, capture_output=True, timeout=15)
+        self.assertEqual(run('backup_db').returncode, 0)
+        self.assertEqual(run('backup_db').returncode, 0)
+        self.assertCountEqual([path.name for path in flash.iterdir()],
+                              ['vnstat.db', 'vnstat.db.path', 'vnstat.previous.tar'])
+        backup = flash / 'vnstat.db'
+        broken = b'not a database'
+        self.db.write_bytes(broken)
+        self.assertNotEqual(run('backup_db').returncode, 0)
+        self.assertEqual(backup.read_bytes(), content)
+        backup.write_bytes(broken)
+        (flash / 'vnstat.db.path').write_text(f'{self.db}\n{hashlib.sha256(broken).hexdigest()}\n')
+        self.db.unlink()
+        self.assertEqual(run('restore_db').returncode, 0)
+        self.assertEqual(self.db.read_bytes(), content)
+        self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'previous')
+        self.db.unlink()
+        (flash / 'vnstat.previous.tar').unlink()
+        self.assertNotEqual(run('restore_db').returncode, 0)
+        self.assertFalse(self.db.exists())
+        self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'failed')
+
+    def test_purge_revalidates_preview_and_reports_partial_results(self):
+        plugin = ROOT / 'source/usr/local/emhttp/plugins/dvm'
+        config = self.root / 'dvm.cfg'
+        config.write_text('PRIMARY="lo"\nCUSTOM1INTERFACE="protected0"\n')
+        for name in ['old0', 'protected0', 'failed0']:
+            self.command('vnstat', '--add', '--force', '-i', name, check=True)
+        network = self.root / 'net'
+        network.mkdir()
+        (network / 'lo').touch()
+        includes = self.root / 'include'
+        includes.mkdir()
+        scripts = self.root / 'scripts'
+        scripts.mkdir()
+        for name in ['dvm_purge.php', 'dvm_config_guard.php', 'dvm_samples.php']:
+            code = (plugin / 'include' / name).read_text()
+            for original, replacement in [
+                ('/boot/config/plugins/dvm/dvm.cfg', config), ('/etc/vnstat/vnstat.conf', self.config),
+                ('/sys/class/net', network), ('/var/lock/dvm-database.lock', self.root / 'db.lock'),
+                ('/usr/bin/vnstat', self.root / 'vnstat'),
+            ]:
+                code = code.replace(original, str(replacement))
+            (includes / name).write_text(code)
+        clean = scripts / 'clean_db'
+        clean.write_text((plugin / 'scripts/clean_db').read_text())
+        (self.root / 'bin').mkdir()
+        wrapper = self.root / 'bin/vnstat'
+        wrapper.write_text(f'''#!/bin/bash
+if [[ "$*" == *"--remove --force -i failed0" ]]; then exit 1; fi
+exec '{self.root / 'vnstat'}' "$@"
+''')
+        wrapper.chmod(0o755)
+        env = os.environ | {'PATH': str(wrapper.parent) + ':' + os.environ['PATH']}
+
+        def preview():
+            code = f'require {json.dumps(str(includes / "dvm_purge.php"))}; echo json_encode(dvm_purge_preview());'
+            return json.loads(subprocess.check_output([str(PHP), '-r', code], env=env, text=True, timeout=10))
+
+        def apply(token):
+            return subprocess.run([str(PHP), str(clean), token], env=env, text=True, capture_output=True, timeout=10)
+
+        plan = preview()
+        self.assertEqual(plan['interfaces'], ['failed0', 'old0'])
+        (network / 'old0').touch()
+        self.assertNotEqual(apply(plan['token']).returncode, 0)
+        self.assertIn('old0', self.command('vnstat', '--dbiflist', '1', check=True).stdout.splitlines())
+        (network / 'old0').unlink()
+        result = apply(preview()['token'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('old0: removed.', result.stdout)
+        self.assertIn('failed0: retained.', result.stdout)
+        self.assertEqual(sorted(self.command('vnstat', '--dbiflist', '1', check=True).stdout.splitlines()),
+                         ['failed0', 'lo', 'protected0'])
 
     def test_reserved_alias_characters_produce_valid_json_and_xml(self):
         alias = '<traffic>&"quoted"\\name'

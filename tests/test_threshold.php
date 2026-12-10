@@ -11,11 +11,16 @@ function check($actual, $expected, $label) {
     }
 }
 function payload($iface = 'eth0', $period = 'hour', $mode = 'rx', $exceeded = true) {
-    return json_encode(['interfaces' => [['name' => $iface, 'alert' => ['type' => $period,
+    return json_encode(['interfaces' => [['name' => $iface, 'updated' => ['timestamp' => time()], 'alert' => ['type' => $period,
+        $period => ['timestamp' => time()],
         'limit' => ['exceeded' => $exceeded, 'condition' => $mode, 'limit_bytes' => '1000', 'used_bytes' => '1001']]]]]);
+}
+function config() {
+    return [";SaveInterval 1\n;UpdateInterval 20\n;MonthRotate 1\n;MonthRotateAffectsYears 0\n;UseUTC 0", 0];
 }
 $calls = 0;
 $runner = function ($command) use (&$calls) {
+    if (strpos($command, '--showconfig') !== false) return config();
     $calls++;
     check(strpos($command, '--json --alert 1 0 ') !== false, true, 'structured command');
     return [payload(), 0];
@@ -32,7 +37,7 @@ foreach (['B', 'KB', 'MB', 'GB', 'TB', 'KiB', 'MiB', 'GiB', 'TiB'] as $unit) {
 }
 foreach (['h' => 'hour', 'd' => 'day', 'm' => 'month', 'y' => 'year'] as $time => $period) {
     foreach (['rx', 'tx'] as $mode) {
-        check(dvm_threshold_decode(payload('eth0', $period, $mode, false), 'eth0', $time, $mode), 'normal', "$time $mode normal");
+        check(dvm_threshold_decode(payload('eth0', $period, $mode, false), 'eth0', $time, $mode, dvm_sample_policy('config')), 'normal', "$time $mode normal");
     }
 }
 foreach (['', 'Error: backend down', '{}', '{bad', '{"interfaces":[]}'] as $json) {
@@ -44,7 +49,18 @@ check(dvm_threshold_decode(payload('eth0', 'hour', 'tx'), 'eth0', 'h', 'rx'), 'e
 check(dvm_threshold_decode(payload('eth0', 'hour', 'rx', 'true'), 'eth0', 'h', 'rx'), 'error', 'boolean required');
 check(dvm_threshold_evaluate('eth0', 'h', '1', 'KB', 'rx', function () {return [payload(), 1];}), 'error', 'exit failure wins over JSON');
 check(dvm_threshold_evaluate('eth0', 'h', '00010', 'KB', 'rx', function ($command) {
+    if (strpos($command, '--showconfig') !== false) return config();
     check(strpos($command, "'10'") !== false || strpos($command, '"10"') !== false, true, 'canonical decimal limit');
     return [payload(), 0];
 }), 'exceeded', 'leading zero');
+$policy = dvm_sample_policy('config');
+$now = time();
+$old = json_decode(payload(), true);
+$old['interfaces'][0]['updated']['timestamp'] = $now - $policy['maxAge'] - 1;
+check(dvm_threshold_decode(json_encode($old), 'eth0', 'h', 'rx', $policy, $now), 'unavailable', 'old sample blocks exceeded');
+$old['interfaces'][0]['updated']['timestamp'] = $now;
+$old['interfaces'][0]['alert']['hour']['timestamp'] = $now - 3600;
+$old['interfaces'][0]['alert']['limit']['exceeded'] = false;
+check(dvm_threshold_decode(json_encode($old), 'eth0', 'h', 'rx', $policy, $now), 'unavailable', 'prior hour cannot trigger recovery');
+check(dvm_threshold_decode(payload(), 'eth0', 'h', 'rx', null, $now), 'unavailable', 'unknown collection settings');
 echo "PASS: $checks threshold validation/result checks\n";

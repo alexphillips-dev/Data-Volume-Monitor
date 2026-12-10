@@ -1,6 +1,7 @@
 <?php
 namespace ReportEscapingTest;
 require_once __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_report_escape.php';
+require_once __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_samples.php';
 use \SimpleXMLElement;
 use \DOMDocument;
 use \DOMXPath;
