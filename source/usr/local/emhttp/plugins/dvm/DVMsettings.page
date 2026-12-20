@@ -48,12 +48,12 @@ Markdown="false"
 <details id="dvm-detailed-reports" style="margin-top:1em;">
 <summary style="cursor:pointer;"><strong>Detailed Reports</strong></summary>
 <p>Expand a period below to view its detailed report.</p>
-<div>
+<div style="overflow-x:auto">
 <table class="tablesorter">
 <thead><tr><th><strong>Network Interface</strong></th><th><strong>Report (Summary)</strong></th><th><strong>Report (5 Minutes)</strong></th><th><strong>Report (Hours)</strong></th><th><strong>Report (Days)</strong></th><th><strong>Report (Months)</strong></th><th><strong>Report (Years)</strong></th></tr></thead>
 <tbody class="dvm_report">
 <?if($dvm_config_running):?>
-<tr><td colspan='7' style="text-align:center"><i class="fa fa-spinner fa-spin"></i> <em>Please wait, retrieving information...</em></td></tr>
+<tr><td colspan='7' style="text-align:center"><i class="fa fa-spinner fa-spin"></i> <em>Waiting for interface list...</em></td></tr>
 <?endif;?>
 </tbody>
 </table>
@@ -61,6 +61,7 @@ Markdown="false"
 </details>
 
 <script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-poll.js');?>"></script>
+<script src="/plugins/dvm/js/dvm-details.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-details.js');?>"></script>
 <script type="text/javascript">
 <?if($dvm_config_running):?>
 function dvmMatchesFilter(filterArray, spanTexts, tdText) {
@@ -84,34 +85,9 @@ function getDVMReports() {
     if (!dvmReportsPoll) dvmReportsPoll = DVMPoll.create({
         key: 'getDVMReports', timerStore: timers,
         interval: <?=max(abs(isset($display['refresh']) ? $display['refresh'] : 0),(30 * 1000))?>,
-        requests: [{key:'report', data:{mode:'report'}}, {key:'lightreport', data:{mode:'lightreport'}}],
-        isActive: function () { return $('.dvm_report').length > 0; },
+        requests: [{key:'lightreport', data:{mode:'lightreport'}}],
+        isActive: function () { return $('.dvm_lightreport').length > 0 && DVMDetails.visible(); },
         render: function (responses) {
-            var data = responses.report;
-
-            if (data && data.success && data.success.response) {
-                let $tempContainer = $('<div>').html(data.success.response);
-
-                if (filterArray.length > 0) {
-                    $tempContainer.find('tr').each(function () {
-                        let $tr = $(this);
-                        let $firstTd = $tr.find('td').first();
-                        let tdText = $firstTd.contents().not($firstTd.children()).text().trim();
-
-                        let spanTexts = $firstTd.find('span span').map(function () {
-                            return $(this).text().trim();
-                        }).get();
-
-                        let rowMatches = dvmMatchesFilter(filterArray, spanTexts, tdText);
-
-                        if (!rowMatches) {
-                            $tr.remove();
-                        }
-                    });
-                }
-
-                $('.dvm_report').html($tempContainer.html());
-            }
             var data = responses.lightreport;
 
             if (data && data.success && data.success.response) {
@@ -136,10 +112,11 @@ function getDVMReports() {
                 }
 
                 $('.dvm_lightreport').html($tempContainer.html());
+                DVMDetails.update(data.success.samples || {});
             }
         },
         onState: function (state) {
-            DVMPoll.annotate($('.dvm_report, .dvm_lightreport'), $('#dvm_reports_status'), state);
+            DVMPoll.annotate($('.dvm_lightreport'), $('#dvm_reports_status'), state);
         }
     });
     dvmReportsPoll.start();
@@ -149,7 +126,11 @@ function getDVMReports() {
 $(function() {
 
     <?if($dvm_config_running):?>
-    getDVMReports();
+    DVMDetails.mount(document.getElementById('dvm-detailed-reports'), function (visible) {
+        if (visible) getDVMReports();
+        else if (dvmReportsPoll) dvmReportsPoll.stop();
+    });
+    if (DVMDetails.visible()) getDVMReports();
     <?endif;?>
 
     showStatus('vnstatd');

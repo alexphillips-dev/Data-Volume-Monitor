@@ -75,6 +75,21 @@ echo dvm_threshold_evaluate($argv[3], $argv[4], $argv[5], $argv[6], $argv[7], $r
             for table in ("hour", "day", "month", "year"):
                 db.execute(f"UPDATE {table} SET rx=?,tx=?", (value, value))
 
+    def test_analytics_history_with_real_binary(self):
+        self.set_usage(1234)
+        with sqlite3.connect(self.db) as db:
+            db.execute("INSERT INTO fiveminute(interface,date,rx,tx) VALUES(1,datetime('now','localtime'),1234,1234)")
+        php = self.runner.read_text().replace('dvm_threshold.php', 'dvm_usage.php')
+        self.runner.write_text(php.split('echo dvm_threshold_evaluate')[0] +
+                               'echo json_encode(dvm_usage_history($argv[3], $argv[4], $runner));')
+        for period in ('f', 'h', 'd', 'm'):
+            with self.subTest(period=period):
+                history = json.loads(self.evaluate(period))
+                self.assertIsNotNone(history)
+                self.assertFalse(history['sampleStale'])
+                self.assertEqual(history['rows'][0]['rx'], 1234)
+                self.assertEqual(history['rows'][0]['tx'], 1234)
+
     def test_all_packaged_executables_are_version_214(self):
         for name in ('vnstat', 'vnstatd', 'vnstati'):
             result = self.command(name, '--version', check=True)
@@ -115,6 +130,7 @@ PLGPATH='{flash}'
 DATABASEDIR='{self.db.parent}'
 DATABASEFILE='{self.db}'
 CONFIGFILE='{self.config}'
+load_paths() {{ :; }}
 chown() {{ :; }}
 vnstat() {{ '{self.root / 'vnstat'}' "$@"; }}
 sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
@@ -126,12 +142,18 @@ sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
         self.assertEqual(run('backup_db').returncode, 0)
         self.assertCountEqual([path.name for path in flash.iterdir()],
                               ['vnstat.db', 'vnstat.db.path', 'vnstat.previous.tar'])
+        self.assertEqual(run('health_check').stdout.splitlines(),
+                         ['database=verified', 'current=verified', 'previous=verified'])
+        self.assertEqual(self.db.read_bytes(), content)
         backup = flash / 'vnstat.db'
         broken = b'not a database'
         self.db.write_bytes(broken)
         self.assertNotEqual(run('backup_db').returncode, 0)
         self.assertEqual(backup.read_bytes(), content)
         backup.write_bytes(broken)
+        self.assertEqual(run('health_check').stdout.splitlines(),
+                         ['database=failed', 'current=failed', 'previous=verified'])
+        self.assertEqual(backup.read_bytes(), broken)
         (flash / 'vnstat.db.path').write_text(f'{self.db}\n{hashlib.sha256(broken).hexdigest()}\n')
         self.db.unlink()
         self.assertEqual(run('restore_db').returncode, 0)

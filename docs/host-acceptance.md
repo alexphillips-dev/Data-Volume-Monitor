@@ -94,7 +94,24 @@ Do not force a downgrade or remove the plugin to bypass that result.
 - [ ] On copied history, verify an old sample is labeled stale and a missing
   current period displays a dash. Compare the collection time with vnStat.
 
+- [ ] In browser network tools verify that no period is requested while closed.
+  Open one period, filter interfaces, change tabs, and check that only the visible
+  selection refreshes. Check retry after an isolated image failure.
+- [ ] Compare Traffic Analytics totals, missing days, heatmap, prior span and
+  CSV/JSON against a copied database. Inspect PNG, keyboard controls and mobile layout.
+- [ ] Apply an allowance and reload. Compare runtime and flash settings. Check the
+  primary dashboard and billing dates across a short month. Verify an allowance-only
+  schedule, warning suppression on repeat and pause on stale or missing days.
+- [ ] Check System Health with a verified backup and a missing previous generation.
+  Compare with independent checks. Review the downloaded JSON against the preview
+  and confirm that no identifying data, paths or traffic appear.
+
 ## Diagnostics, editor, and automation
+
+- [ ] On disposable workloads only, confirm that verified recovery leaves a
+  previously stopped container and a previously down link alone. Check a replaced
+  container, restarted VM, changed configuration and two blocking rules. Retry
+  the owning rule after the final hold clears. Confirm the actual resulting state.
 
 - [ ] Run **Service Check**. Confirm diagnostics do not execute custom actions,
   send notifications, or change transition/outcome state.

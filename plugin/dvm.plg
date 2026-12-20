@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.20.02">
+<!ENTITY version   "2026.12.20.03">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.20.02-x86_64-1">
-<!ENTITY plgMD5    "3a12ef6eb87535f2629b1371bdb0cec5">
+<!ENTITY plgNAME   "dvm-2026.12.20.03-x86_64-1">
+<!ENTITY plgMD5    "2b6300d8bf5d31d95f277b5052d44937">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,12 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.20.03
+- Load detailed reports only when an interface period is opened. Keep the overview and the last usable detail visible if a detail refresh fails.
+- On upgrade, Docker and VM recovery now requires a verified change by the same rule in this boot. Check Automation Outcomes for skipped targets. Review Workload recovery in DVM Settings if you need legacy start actions or a different recovery target.
+- Add an optional primary-interface monthly allowance, reset day, dashboard progress, usage forecast and independent warnings. Allowances and notifications start off. Incomplete daily history pauses forecasts and warnings.
+- Explore Traffic Analytics by interface, compare previous periods and inspect a daily heatmap. Export traffic locally as CSV, JSON or a chart image.
+- Run System Health on demand and preview a sanitised support file before downloading it. Backup checks use temporary space in RAM.
 ###2026.12.20.02
 - Slightly reduce the Dashboard title and traffic table text while keeping the graph height and settings and collapse buttons unchanged.
 ###2026.12.20.01

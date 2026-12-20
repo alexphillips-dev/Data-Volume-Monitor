@@ -29,7 +29,7 @@ fi
 DATABASEDIR=$(/etc/rc.d/rc.vnstat database_path) || exit 1
 
 echo "Resetting the managed configuration files..."
-rm -f $BOOT/dvm.cfg
+rm -f $BOOT/dvm.cfg "$BOOT/allowance-state.json"
 # Keep these directories: a user may deliberately store the database there.
 rm -f /etc/vnstat/dvm.cfg
 rm -f /tmp/dvm*notified

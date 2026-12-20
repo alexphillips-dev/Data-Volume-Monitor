@@ -1,0 +1,107 @@
+#!/bin/bash
+# Copyright 2026 alexphillips-dev. Licensed under GPL-2.0.
+# OWNED_RESULT is the caller-local result read by dvm-notify.
+# shellcheck disable=SC2034
+# Sourced by dvm-notify under its exclusive lock. Store only digests of verified
+# changes. A missing record can never authorize a start or reconnect.
+dvm_receipt() {
+    local file="$1" operation="$2" key digest
+    key=$(printf '%s\0' "$CONFIG_VERSION" "$3" "$4" | sha256sum) || return 1
+    digest=${key%% *}
+    [[ "$digest" =~ ^[a-f0-9]{64}$ ]] && [ ! -L "$file" ] || return 1
+    if [ "$operation" = record ]; then
+        printf '%s\n' "$digest" >> "$file"
+    elif [ "$operation" = forget ]; then
+        sed -i "/^$digest$/d" "$file"
+    else
+        [ -f "$file" ] && grep -Fqx -- "$digest" "$file"
+    fi
+}
+
+dvm_docker_snapshot() {
+    docker inspect --type container --format '{{.Id}} {{.State.Status}} {{.State.StartedAt}} {{.State.FinishedAt}}' "$1" 2>/dev/null
+}
+
+dvm_owned_docker() {
+    local target="$1" operation="$2" file="$3" before after id status started ended
+    OWNED_RESULT=1
+    if [ "$operation" = start ] && [ ! -s "$file" ]; then OWNED_RESULT=skipped; return; fi
+    before=$(dvm_docker_snapshot "$target") || return 1
+    read -r id status started ended <<< "$before"
+    [[ "$id" =~ ^[a-f0-9]{64}$ ]] && [ -n "$ended" ] || return 1
+    if [ "$operation" = start ]; then
+        if [ "$status" != exited ] || ! dvm_receipt "$file" match "$target" "$before"; then
+            OWNED_RESULT=skipped
+            return
+        fi
+    elif [ "$status" != running ]; then
+        case "$status" in
+            exited|created) OWNED_RESULT=skipped ;;
+        esac
+        return
+    fi
+    # Use the verified ID even if the configured name is reassigned.
+    docker "$operation" "$id" 2>&1 | logger -t dvm-notify
+    [ "${PIPESTATUS[0]}" -eq 0 ] || return 1
+    after=$(dvm_docker_snapshot "$id") || return 1
+    if [ "$operation" = stop ]; then
+        [[ "$after" == "$id exited $started "* ]] || return 1
+        dvm_receipt "$file" record "$target" "$after" || return 1
+    else
+        [[ "$after" == "$id running "* ]] || return 1
+        rm -f -- "$file" || return 1
+    fi
+    OWNED_RESULT=0
+}
+
+dvm_link_state() {
+    local output
+    output=$(LC_ALL=C virsh domif-getlink "$1" "$2" 2>/dev/null) || return 1
+    case "${output##* }" in
+        up|down) printf '%s\n' "${output##* }" ;;
+        *) return 1 ;;
+    esac
+}
+
+dvm_owned_vm() {
+    local target="$1" operation="$2" file="$3" uuid instance listing iface mac index state token
+    local failed=0 changed=0 found=0
+    OWNED_RESULT=1
+    if [ "$operation" = up ] && [ ! -s "$file" ]; then OWNED_RESULT=skipped; return; fi
+    uuid=$(virsh domuuid "$target" 2>/dev/null) || return 1
+    [[ "$uuid" =~ ^[[:xdigit:]-]{36}$ ]] || return 1
+    instance=$(virsh domid "$uuid" 2>/dev/null) || return 1
+    [[ "$instance" =~ ^[0-9]+$ ]] || return 1
+    listing=$(LC_ALL=C virsh domiflist "$uuid" 2>/dev/null) || return 1
+    while read -r iface mac; do
+        [ -n "$iface" ] || continue
+        found=1
+        if [[ ! "$mac" =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]] || [[ "$iface" == */* ]] ||
+           ! read -r index < "/sys/class/net/$iface/ifindex" || [[ ! "$index" =~ ^[0-9]+$ ]]; then
+            failed=1
+            continue
+        fi
+        token="$uuid $instance $iface $index $mac"
+        if [ "$operation" = up ] && ! dvm_receipt "$file" match "$target" "$token"; then continue; fi
+        state=$(dvm_link_state "$uuid" "$mac") || { failed=1; continue; }
+        if [ "$state" = "$operation" ]; then
+            if [ "$operation" = up ]; then dvm_receipt "$file" forget "$target" "$token" || failed=1; fi
+            continue
+        fi
+        if [ "$(virsh domid "$uuid" 2>/dev/null)" != "$instance" ] ||
+           ! virsh domif-setlink "$uuid" "$mac" "$operation" >/dev/null 2>&1 ||
+           [ "$(dvm_link_state "$uuid" "$mac")" != "$operation" ]; then
+            failed=1
+            continue
+        fi
+        if [ "$operation" = down ]; then
+            dvm_receipt "$file" record "$target" "$token" || failed=1
+        else
+            dvm_receipt "$file" forget "$target" "$token" || failed=1
+        fi
+        changed=1
+    done < <(printf '%s\n' "$listing" | awk 'NR>2 && NF {print $1, $NF}')
+    [ "$found" = 1 ] && [ "$failed" = 0 ] || return 1
+    if [ "$operation" = up ]; then rm -f -- "$file" || return 1; fi
+    if [ "$changed" = 1 ]; then OWNED_RESULT=0; else OWNED_RESULT=skipped; fi
+}

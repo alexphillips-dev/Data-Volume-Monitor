@@ -73,6 +73,25 @@ foreach (primary_fields() as $index=>$row) {
 }
 $failed = 0;
 $cases = [
+    'allowance and recovery defaults, settings submission and reload' => function() use ($page, $root) {
+        $start = strpos($page, '<dt><strong>Monthly allowance');
+        $end = strpos($page, '<dt><strong>Data Volume <u>Exceeded', $start);
+        $fragment = str_replace('<?foreach', '<?php foreach', substr($page, $start, $end - $start));
+        $fragment = str_replace(['<?for (', '<?endforeach;'], ['<?php for (', '<?php endforeach;'], $fragment);
+        $keys = ['ALLOWANCE','ALLOWUNIT','ALLOWDAY','ALLOWMODE','ALLOWNOTIFY','WARN50','WARN75','WARN90','WARN95','WARN100','WARNFORECAST','RESTOREOWNED'];
+        $defaults = array_intersect_key(parse_ini_file($root.'/default.cfg'),array_flip($keys));
+        $input = [];
+        foreach ([[], ['ALLOWANCE'=>'125','ALLOWUNIT'=>'GiB','ALLOWDAY'=>'31','ALLOWMODE'=>'tx','ALLOWNOTIFY'=>'enable',
+                    'WARN90'=>'disable','RESTOREOWNED'=>'disable'], []] as $change) {
+            $dvm_config_cfg = $change + $input;
+            ob_start();
+            eval('?>'.$fragment);
+            $dom = new DOMDocument();
+            @$dom->loadHTML('<!doctype html><html><body><form>'.ob_get_clean().'</form></body></html>');
+            $input = posted_fields(new DOMXPath($dom));
+            check(count($input) === count($keys) && $input == $dvm_config_cfg + $defaults, 'Settings did not round trip');
+        }
+    },
     'primary thresholds render eight rows in the native table layout' => function () use ($saved) {
         [$xpath] = render_primary($saved);
         $tables = $xpath->query('//table[@id="dvm-primary-thresholds" and contains(concat(" ", normalize-space(@class), " "), " tablesorter ")]');

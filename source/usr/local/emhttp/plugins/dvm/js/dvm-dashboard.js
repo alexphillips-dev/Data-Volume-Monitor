@@ -161,9 +161,22 @@
                 result.response.split(';').length === values.length;
         }
 
+        function budget(plan) {
+            const strip = find('.dvm-budget');
+            strip.hidden = !plan;
+            if (!plan) return;
+            const incomplete = plan.error || plan.stale || plan.missing;
+            strip.firstChild.textContent = incomplete ? 'Allowance · incomplete or stale history' :
+                'Allowance · ' + plan.percent.toFixed(1) + '% used · ' +
+                (plan.remaining / plan.size).toFixed(2) + ' ' + plan.unit + ' left · resets ' + plan.reset;
+            strip.lastChild.hidden = !!incomplete;
+            strip.lastChild.value = Math.min(100, plan.percent || 0);
+        }
+
         function render({widget}) {
             const result = widget.success;
             const metrics = result.response.split(';');
+            budget(result.allowance);
             values.forEach((value, i) => { value.innerHTML = metrics[i]; });
             const current = Array.from(body.querySelectorAll('[data-period]')).find(row =>
                 row.firstElementChild.textContent === period);
@@ -182,6 +195,7 @@
             requests:[{key:'widget', data:historyQuery, validate:acceptSnapshot}],
             render,
             onState(state) {
+                if (state.phase === 'stale' && !find('.dvm-budget').hidden) budget({stale:true});
                 status.title = DVMPoll.statusText(state);
                 status.dataset.state = state.phase;
                 status.textContent = state.phase === 'fresh' && state.collectedAt
@@ -218,6 +232,7 @@
             historyQuery.iface = liveQuery.iface = choice.value;
             values.forEach(value => { value.textContent = '—'; });
             summary.textContent = '';
+            budget(null);
             orb.className = 'dvmorbicon fa fa-circle dvm-gray-orb';
             orb.removeAttribute('title');
             orb.removeAttribute('aria-label');

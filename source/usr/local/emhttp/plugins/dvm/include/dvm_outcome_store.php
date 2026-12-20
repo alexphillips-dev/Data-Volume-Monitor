@@ -22,6 +22,9 @@ function dvm_outcome_digest($config, $actions) {
 function dvm_outcome_component($name, $code) {
     if ($code === 'disabled') { return ['code' => $code, 'status' => 'disabled', 'reason' => 'Not enabled for this transition.']; }
     if ($code === 'pending') { return ['code' => $code, 'status' => 'pending', 'reason' => 'Attempt started; completion has not been recorded.']; }
+    if ($code === 'skipped' && in_array($name, ['docker', 'vm'], true)) {
+        return ['code' => $code, 'status' => 'skipped', 'reason' => 'Already in the requested state or no matching change made by DVM.'];
+    }
     if ($code === 'deferred' && in_array($name, ['docker', 'vm'], true)) {
         return ['code' => $code, 'status' => 'deferred', 'reason' => 'Recovery is blocked by another threshold rule. Retry after the blocking rule clears.'];
     }
@@ -142,6 +145,10 @@ function dvm_outcome_clear() {
         if (is_link($directory)) { throw new RuntimeException('Outcome directory is a link; cleanup refused.'); }
         if (!is_dir($directory)) { return; }
         foreach (dvm_outcome_rules() as $rule) {
+            foreach (['.docker', '.vm'] as $suffix) {
+                $proof = $directory.'/'.$rule.$suffix;
+                if ((is_file($proof) || is_link($proof)) && !unlink($proof)) throw new RuntimeException('Recovery state cleanup failed.');
+            }
             $path = $directory . '/' . $rule . '.json';
             if (is_file($path) || is_link($path)) {
                 if (!unlink($path)) { throw new RuntimeException('Outcome cleanup failed.'); }

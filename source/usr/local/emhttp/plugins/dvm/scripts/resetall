@@ -31,7 +31,7 @@ php "$DOCROOT/include/dvm_outcome_store.php" clear || exit $?
 rm -f /var/run/dvm/purge.json /var/run/dvm/restore-status || exit 1
 
 echo "Deleting existing configuration files and folders..."
-rm -f $BOOT/dvm.cfg
+rm -f $BOOT/dvm.cfg "$BOOT/allowance-state.json"
 rm -f $BOOT/vnstat.db $BOOT/vnstat.db.path $BOOT/vnstat.previous.tar
 rm -rf /etc/vnstat
 rm -rf $BOOT/vnstat

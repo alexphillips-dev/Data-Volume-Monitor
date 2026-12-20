@@ -1,0 +1,48 @@
+/* Copyright 2026 alexphillips-dev. Licensed under GPL-2.0. */
+.dvm-insights {
+    --rx: #0077aa;
+    --tx: #9231c0;
+    --frame: rgba(130,142,166,.28);
+    --wash: rgba(130,142,166,.075);
+    padding: 1em 0;
+    line-height: 1.5;
+}
+.Theme--gray .dvm-insights, .Theme--black .dvm-insights, .dvm-insights.dvm-dark {
+    --rx: #4acaff;
+    --tx: #d291ff;
+}
+.dvm-insights [hidden] { display: none !important; }
+.dvm-insights .dvm-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .8em 1.1em; }
+.dvm-insights label { white-space: nowrap; }
+.dvm-insights .dvm-panel, .dvm-insights .dvm-cards > div {
+    border-radius: 12px;
+    border: 1px solid var(--frame);
+    background: var(--wash);
+    padding: 1em 1.2em;
+    margin-bottom: 1em;
+}
+.dvm-insights .dvm-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+    gap: 0 .85em;
+}
+.dvm-insights .dvm-cards strong { display: block; font-size: 1.4em; font-variant-numeric: tabular-nums; }
+.dvm-insights .dvm-cards > div:first-child strong { color: var(--rx); }
+.dvm-insights .dvm-cards > div:nth-child(2) strong { color: var(--tx); }
+.dvm-insights progress { display: block; width: 100%; height: 12px; margin: .6em 0; accent-color: var(--rx); }
+.dvm-insights canvas { display: block; width: 100%; height: 245px; cursor: crosshair; margin: 1em 0; }
+.dvm-insights output { font-variant-numeric: tabular-nums; color: inherit; }
+.dvm-insights details { margin-top: 1em; overflow-x: auto; }
+.dvm-insights summary { cursor: pointer; font-weight: bold; }
+.dvm-insights .dvm-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 4px; text-align: center; }
+.dvm-insights .dvm-days button { display: block; font: inherit; letter-spacing: normal; padding: .25em 0; min-height: 32px; margin: 0; min-width: 0; color: inherit; border: 1px solid var(--frame); border-radius: 4px; }
+@media (max-width: 480px) {
+    .dvm-insights .dvm-days { font-size: 11px; gap: 2px; }
+}
+.dvm-insights .dvm-days button:hover { outline: 1px solid var(--rx); }
+.dvm-insights :focus-visible { outline: 2px solid var(--rx); outline-offset: 2px; }
+.dvm-insights pre { overflow: auto; max-height: 32em; white-space: pre-wrap; }
+.dvm-insights .dvm-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(275px,100%),1fr)); gap: .6em 1.4em; }
+.dvm-insights .dvm-checks > div { display: flex; justify-content: space-between; border-bottom: 1px solid var(--frame); gap: 1em; padding: .45em; }
+.dvm-insights .dvm-checks strong { text-align: right; }
+.dvm-insights .dvm-attention { color: #ca651a; }

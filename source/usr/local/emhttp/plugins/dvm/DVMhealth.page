@@ -1,0 +1,21 @@
+Menu="DVMsettings:4"
+Title="System Health"
+Tag="heartbeat"
+Markdown="false"
+---
+<link rel="stylesheet" href="/plugins/dvm/css/dvm-insights.css?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/css/dvm-insights.css')?>">
+<section class="dvm-insights" id="dvm-health">
+    <div class="dvm-toolbar">
+        <button type="button" id="dvm-check">Check system health</button>
+        <span role="status"></span>
+    </div>
+    <p>Checks collection, settings, the database and backup copies. No workload actions or notifications run. Backup checks may take a moment and use temporary RAM.</p>
+    <div class="dvm-checks"></div>
+    <details hidden>
+        <summary>Review support bundle</summary>
+        <p>This local JSON report contains versions, health states and counts. It excludes names, addresses, file paths, raw logs, scripts and traffic history. Review it before sharing. Nothing is uploaded.</p>
+        <pre></pre>
+        <button type="button" id="dvm-download">Download reviewed JSON</button>
+    </details>
+</section>
+<script src="/plugins/dvm/js/dvm-health.js?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/js/dvm-health.js')?>"></script>

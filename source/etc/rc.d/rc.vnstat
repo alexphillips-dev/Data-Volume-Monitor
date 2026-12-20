@@ -315,6 +315,54 @@ restore_db() {
   return 0
 }
 
+# Check backup copies away from flash. Never stop the daemon or restore data.
+health_backup() (
+  local generation=$1 work allow_legacy=0
+  work=$(mktemp -d /tmp/dvm-health.XXXXXX) || exit 1
+  trap 'rm -f -- "$work/vnstat.db" "$work/vnstat.db.path" "$work/vnstat.db-shm" "$work/vnstat.db-wal"; rmdir -- "$work"' EXIT
+  if [ "$generation" = current ]; then
+    [ ! -L "$PLGPATH/vnstat.db" ] && [ ! -L "$PLGPATH/vnstat.db.path" ] || exit 1
+    [ -f "$PLGPATH/vnstat.db" ] || exit 2
+    [ ! -s "$PLGPATH/vnstat.db-wal" ] && [ ! -s "$PLGPATH/vnstat.db-journal" ] || exit 1
+    cp -- "$PLGPATH/vnstat.db" "$work/vnstat.db" || exit 1
+    if [ -e "$PLGPATH/vnstat.db.path" ]; then
+      cp -- "$PLGPATH/vnstat.db.path" "$work/vnstat.db.path" || exit 1
+    fi
+    allow_legacy=1
+  else
+    [ ! -L "$PLGPATH/vnstat.previous.tar" ] || exit 1
+    [ -f "$PLGPATH/vnstat.previous.tar" ] || exit 2
+    tar -xOf - vnstat.db < "$PLGPATH/vnstat.previous.tar" > "$work/vnstat.db" || exit 1
+    tar -xOf - vnstat.db.path < "$PLGPATH/vnstat.previous.tar" > "$work/vnstat.db.path" || exit 1
+  fi
+  backup_pair_valid "$work/vnstat.db" "$work/vnstat.db.path" "$allow_legacy" || exit 1
+  [ "$DVM_BACKUP_PATH" = "$DATABASEFILE" ] || exit 3
+  [ -f "$work/vnstat.db.path" ] || exit 4
+)
+
+health_check() {
+  local result generation state
+  load_paths || return 1
+  if ! command -v sqlite3 >/dev/null; then
+    echo "database=unavailable"
+    return 0
+  fi
+  if [ -f "$DATABASEFILE" ] && result=$(sqlite3 -batch -bail -readonly "$DATABASEFILE" 'PRAGMA quick_check;') &&
+     [ "$result" = ok ] && vnstat --config "$CONFIGFILE" --db "$DATABASEFILE" --dbiflist 1 >/dev/null; then
+    echo "database=verified"
+  else
+    echo "database=failed"
+  fi
+  for generation in current previous; do
+    if [ "$BACKUPDB" != enable ]; then state=disabled
+    elif health_backup "$generation" >/dev/null 2>&1; then state=verified
+    else
+      case "$?" in 2) state=missing ;; 3) state=mismatch ;; 4) state=legacy ;; *) state=failed ;; esac
+    fi
+    echo "$generation=$state"
+  done
+}
+
 remove_database() {
   load_paths || return 1
   # Never recursively remove a user-selected directory or unrelated files.
@@ -347,7 +395,8 @@ write_config() {
     "$DOCROOT/scripts/remove_shutdown_hook" || return 1
   fi
 
-  if [ "$GOODNOTIFY" == "enable" ] || [ "$BADNOTIFY" == "enable" ] || [ "$GOODACTIONS" == "enable" ] || [ "$BADACTIONS" == "enable" ]; then
+  if [ "$GOODNOTIFY" == "enable" ] || [ "$BADNOTIFY" == "enable" ] || [ "$GOODACTIONS" == "enable" ] || [ "$BADACTIONS" == "enable" ] ||
+     { [ "$ALLOWNOTIFY" = enable ] && [ "$ALLOWANCE" != 0 ]; }; then
     if [ ! -f /boot/config/plugins/dynamix/dvm-notify.cron ]; then
       echo "Adding DVM notification and user action service to crontab..."
     fi
@@ -430,6 +479,11 @@ case "$1" in
   'restart'|'reload')
     vnstat_restart
     ;;
+  'health')
+    exec 8>/var/lock/dvm-database.lock || exit 1
+    flock -n 8 || exit 1
+    health_check
+    ;;
   'database_path')
     load_paths || exit $?
     printf '%s\n' "$DATABASEDIR"
@@ -450,7 +504,7 @@ case "$1" in
     backup_db
     ;;
   *)
-    echo "Usage: $0 {start|stop|restart|reload|status|write_config|backup_db|database_path|remove_database}"
+    echo "Usage: $0 {start|stop|restart|reload|status|health|write_config|backup_db|database_path|remove_database}"
     exit 1
     ;;
 esac

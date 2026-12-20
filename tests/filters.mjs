@@ -6,7 +6,7 @@ const root = new URL('../source/usr/local/emhttp/plugins/dvm/', import.meta.url)
 const page = fs.readFileSync(new URL('DVMsettings.page', root), 'utf8');
 const helper = page.match(/function dvmMatchesFilter\([\s\S]*?\n}/)?.[0] ?? '';
 const blocks = [...page.matchAll(/let rowMatches[\s\S]*?(?=if \(!rowMatches\))/g)].map(match => match[0]);
-assert.equal(blocks.length, 2, 'Exercise both full and light report filtering');
+assert.equal(blocks.length, 1, 'Only the shared overview filters the rows for both reports');
 let failed = 0;
 function test(name, run) {
     try { run(); console.log(`PASS ${name}`); }

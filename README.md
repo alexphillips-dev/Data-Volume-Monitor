@@ -37,7 +37,10 @@ Maintained by [alexphillips-dev](https://github.com/alexphillips-dev).
 
 - Traffic tables for available network interfaces, with inbound and outbound
   figures for five-minute, hourly, daily, monthly, and yearly periods.
-- Text, image, or combined reports, plus optional dashboard and footer displays.
+- On-demand text, image, or combined reports, plus dashboard and footer displays.
+- Interactive Traffic Analytics with comparisons, a daily heatmap and local exports.
+- Optional monthly allowance, usage projections and independent warnings.
+- System Health checks and a reviewable support download.
 - A primary interface with separate RX/TX limits for hour, day, month, and year.
 - Six secondary threshold slots, each selecting an interface, period, direction,
   limit, and associated actions. Multiple slots may monitor the same interface.
@@ -257,8 +260,23 @@ transition guards; it does not force previously consumed transitions to repeat.
 A recovery action is deferred while another active rule for the same workload
 is exceeded or cannot be evaluated and has a stop or disconnect action enabled.
 The outcome identifies the deferred component. Use **Retry Failed Actions**
-after the blocking rule clears. The plugin
-does not track whether a workload had originally been stopped manually.
+after the blocking rule clears.
+
+**Workload recovery defaults to verified changes only, including on upgrade.**
+A rule must have stopped the same running container or disconnected the same
+active VM link. DVM checks the container ID and stop history, or the guest UUID,
+running instance and individual network link. It skips already stopped containers,
+links already down and unmatched recovery targets. Check **Automation Outcomes**
+for skipped operations. A deferred start needs a retry of the rule that made
+the change.
+
+Proof is local to this boot and bound to the settings and action script. Changes
+to either file, loss of transition markers during a restart or actions taken by
+older versions can require manual recovery. Avoid concurrent manual changes.
+An up/down cycle on the same VM link can leave an identical observed state.
+**Legacy** recovery permits a separate start target or a previously stopped
+workload. Select it only if that is intentional. User functions remain independent.
+
 Notification runs use a process lock to prevent overlapping cron/manual checks
 from duplicating transition actions.
 
@@ -272,8 +290,9 @@ warning before saving rather than silently replacing a saved selection.
 The main page offers text metrics, vnStat-generated images, or both. Images
 require the host's image-generation support. The traffic overview stays visible;
 the **Detailed Reports** section starts collapsed. Expand it, then select a
-period's arrow to read the detailed report. Refreshes preserve whether the
-section is open or closed. The dashboard starts on the primary interface.
+period's arrow to request just that interface and period. Open reports refresh
+when collection advances. Closing them stops their requests. A failed detail
+does not discard the overview. Reopen a failed period to retry. The dashboard starts on the primary interface.
 Use its interface selector to view another vnStat interface until you reload.
 This leaves the footer, saved settings and alerts unchanged. Collapsing the
 widget shows totals for the configured miniature period, which can be five
@@ -316,6 +335,43 @@ virtual service matching to be enabled.
 A semicolon separates alternatives. Combined `+`/`!` expressions operate on
 matched service labels. Interface mappings are best-effort snapshots; prefer
 physical interfaces for important automation.
+
+### Traffic Analytics
+
+Choose an interface and an interval from the last hour to the last 12 months.
+Custom dates cover up to 366 days inclusive. The hour view uses five-minute
+records, the 24-hour view uses hourly records and the year view uses vnStat
+months. Daily views include a calendar heatmap. Select a day or use the chart's
+arrow keys to inspect values. Compare overlays the immediately preceding equal
+number of buckets. Today's bucket can still be growing. Missing records appear
+as gaps and only recorded values contribute to totals and averages.
+
+Available ranges depend on vnStat retention and its local time or UTC setting.
+Download CSV or JSON for the period and comparison records, or PNG for a chart.
+These exports contain traffic data. JSON also includes the interface name.
+
+### Monthly allowance
+
+In **DVM Settings**, enter a whole amount in GB, TB, GiB or TiB, choose download,
+upload or both and set a monthly reset day. Zero disables the allowance.
+The reset uses the last day in shorter months and leaves vnStat's month rotation
+unchanged. Only the primary interface counts. Local traffic and collection gaps
+can make the result differ from a provider's bill.
+
+The Dashboard shows usage and remaining volume. **Traffic Analytics** shows the
+reset date, daily budget, and a comparison of matching complete days in the last
+cycle when available. After two elapsed days DVM projects the current average
+through cycle end and estimates when the limit may be reached. Missing daily
+records or stale collection pause forecasts and warnings. A record can cover
+only part of a day, especially when collection first starts.
+
+Allowance warnings are off by default. They can run without threshold alerts or
+workload actions. Choose 50%, 75%, 90%, 95%, 100% and projected overage separately.
+DVM combines newly crossed levels and records them once per cycle on flash in
+`/boot/config/plugins/dvm/allowance-state.json`. A changed primary, limit, direction or cycle can start a new
+warning record. Both resets clear it. A failed delivery normally retries after
+15 minutes. Interruption during delivery can leave a warning marked sent.
+Warnings never trigger workload actions.
 
 ## Custom scripts and configuration editor
 
@@ -483,6 +539,18 @@ ready for real notifications, Docker operations, VM link changes, and user
 functions.
 
 ## Troubleshooting and support
+
+Open **System Health** and choose **Check system health** to inspect collection,
+settings, scheduling, service availability, shutdown integration, database
+integrity, backup generations, and recent automation counts. Checking backups
+uses temporary space in RAM. A busy database operation or missing SQLite CLI can
+make the result unavailable. This check does not run workload actions or restore
+history.
+
+Use **Review support bundle** to inspect the exact JSON before downloading.
+It includes versions, status values, counts and basic browser capabilities.
+It omits names, addresses, paths, logs, scripts and traffic records. Nothing
+is uploaded. Share only the reviewed file.
 
 Start with these read-only commands on the Unraid host:
 

@@ -27,7 +27,7 @@ class Fixture:
         (self.root / "sys/vnet0").touch()
         self.record = self.root / "record"
         cfg = (ROOT / "source/usr/local/emhttp/plugins/dvm/default.cfg").read_text()
-        (self.root / "config").write_text(cfg + '\nBADNOTIFY=enable\nBADACTIONS=enable\nRXLIMITH=1\nRXUNITH=B\n' + overrides, newline="\n")
+        (self.root / "config").write_text(cfg + '\nRESTOREOWNED=disable\nBADNOTIFY=enable\nBADACTIONS=enable\nRXLIMITH=1\nRXUNITH=B\n' + overrides, newline="\n")
         now = int(time.time())
         payload = {"interfaces": [{"name": "eth0", "updated": {"timestamp": now}, "alert": {"type": "hour",
             "hour": {"timestamp": now}, "limit": {"exceeded": state == "exceeded", "condition": "rx", "limit_bytes": 1, "used_bytes": 2 if state == "exceeded" else 0}}}]}
@@ -44,7 +44,10 @@ class Fixture:
         runner += "$state = dvm_threshold_evaluate($args[0], $args[1], $args[2], $args[3], $args[4], $backend); echo $state; exit(in_array($state, ['error', 'unavailable'], true) ? 3 : 0);\n"
         (self.root / "runner.php").write_text(runner)
         script = (ROOT / "source/usr/sbin/dvm-notify").read_text()
+        script = script.replace('source /usr/local/emhttp/plugins/dvm/scripts/workload_state || exit 1',
+                                (HELPER.parent.parent / "scripts/workload_state").read_text())
         script = script.replace('/tmp/', self.root.as_posix() + '/tmp/')
+        script = script.replace('/var/run/dvm/outcomes', (self.root / 'outcomes').as_posix())
         script = script.replace('/var/lock/', self.root.as_posix() + '/locks/')
         script = script.replace('/sys/class/net/', self.root.as_posix() + '/sys/')
         script = script.replace('/etc/vnstat/dvm.cfg', (self.root / "config").as_posix())
@@ -146,6 +149,90 @@ class ThresholdTests(unittest.TestCase):
             fixture.run()
             self.assertTrue(marker.exists())
             self.assertEqual(fixture.output(), '')
+        finally:
+            fixture.close()
+
+    def test_owned_recovery_requires_same_stopped_instance_and_prior_running_state(self):
+        for initial, manual, expected in [('running', False, True), ('exited', False, False), ('running', True, False)]:
+            fixture = Fixture(overrides="RESTOREOWNED=enable\nGOODACTIONS=enable\nRXDOCKERHSTART=test\nRXDOCKERHSTOP=test\n")
+            self.addCleanup(fixture.close)
+            state = fixture.root / 'docker-state'
+            state.write_text(initial + ' start end')
+            mock = """
+docker() {
+    case "$1" in
+        inspect) echo "$(printf '%064d' 1) $(cat "$RECORD-state")" ;;
+        stop) echo 'DOCKER stopped' >> "$RECORD"; echo 'exited start new' > "$RECORD-state" ;;
+        start) echo 'DOCKER started' >> "$RECORD"; echo 'running again end' > "$RECORD-state" ;;
+    esac
+}
+""".replace('$RECORD-state', str(state))
+            fixture.script = fixture.script.replace('#!/bin/bash', mock + '\n#!/bin/bash', 1)
+            self.assertEqual(fixture.run().returncode, 0)
+            self.assertEqual('DOCKER stopped' in fixture.output(), initial == 'running')
+            if manual:
+                state.write_text('exited another different')
+            self.normal_sample(fixture)
+            self.assertEqual(fixture.run().returncode, 0)
+            self.assertEqual('DOCKER started' in fixture.output(), expected)
+            if not expected:
+                self.assertEqual(fixture.outcomes()[0]['components']['docker']['status'], 'skipped')
+
+    @staticmethod
+    def normal_sample(fixture):
+        path = fixture.root / 'query.json'
+        data = json.loads(path.read_text())
+        data['interfaces'][0]['alert']['limit'].update(exceeded=False, used_bytes=0)
+        path.write_text(json.dumps(data))
+
+    def test_only_owned_vm_links_return(self):
+        fixture = Fixture(overrides="RESTOREOWNED=enable\nGOODACTIONS=enable\nRXVMHSTART=guest\nRXVMHSTOP=guest\n")
+        self.addCleanup(fixture.close)
+        (fixture.root / 'sys/vnet0').unlink()
+        for i in range(2):
+            link = fixture.root / f'sys/vnet{i}'
+            link.mkdir()
+            (link / 'ifindex').write_text(f'{10+i}\n')
+        (fixture.root / 'record-01').write_text('up')
+        (fixture.root / 'record-02').write_text('down')
+        mock = """
+virsh() {
+    case "$1" in
+        domuuid) echo 00000000-0000-0000-0000-000000000001 ;;
+        domid) echo 10 ;;
+        domiflist) printf 'header\\n---\\nvnet0 bridge 00:00:00:00:00:01\\nvnet1 bridge 00:00:00:00:00:02\\n' ;;
+        domif-getlink) echo "$3 $(cat "$RECORD-${3##*:}")" ;;
+        domif-setlink) echo "LINK ${3##*:} $4" >> "$RECORD"; echo "$4" > "$RECORD-${3##*:}" ;;
+    esac
+}
+"""
+        fixture.script = fixture.script.replace('#!/bin/bash', mock + '\n#!/bin/bash', 1)
+        self.assertEqual(fixture.run().returncode, 0)
+        self.normal_sample(fixture)
+        self.assertEqual(fixture.run().returncode, 0)
+        self.assertEqual([x for x in fixture.output().splitlines() if x.startswith('LINK')], ['LINK 01 down','LINK 01 up'])
+
+    def test_allowance_checks_are_independent_and_excluded_from_preview(self):
+        fixture = Fixture(overrides="BADNOTIFY=disable\nBADACTIONS=disable\nALLOWANCE=40\nALLOWNOTIFY=enable\n")
+        self.addCleanup(fixture.close)
+        helper = fixture.root / 'allowance.php'
+        helper.write_text("<?php file_put_contents(__DIR__.'/warning', $argv[1]);")
+        fixture.script = fixture.script.replace('/usr/local/emhttp/plugins/dvm/include/dvm_allowance_notify.php', str(helper))
+        self.assertEqual(fixture.run('--dry-run').returncode, 0)
+        self.assertFalse((fixture.root / 'warning').exists())
+        self.assertEqual(fixture.run().returncode, 0)
+        self.assertEqual(len((fixture.root / 'warning').read_text()), 64)
+        self.assertFalse(fixture.output())
+
+    def test_safe_recovery_does_not_start_unowned_workload(self):
+        fixture = Fixture(overrides="GOODACTIONS=enable\nRXDOCKERHSTART=test\n", state="normal")
+        config = fixture.root / 'config'
+        config.write_text('\n'.join(line for line in config.read_text().splitlines() if not line.startswith('RESTOREOWNED='))+'\n')
+        try:
+            (fixture.root / 'tmp/dvm_h_bad_rx_notified').touch()
+            self.assertEqual(fixture.run().returncode, 0)
+            self.assertEqual(fixture.outcomes()[0]['components']['docker']['status'], 'skipped')
+            self.assertNotIn('DOCKER start', fixture.output())
         finally:
             fixture.close()
 

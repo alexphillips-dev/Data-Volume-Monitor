@@ -22,6 +22,7 @@
  */
 require_once __DIR__.'/dvm_config.php';
 require_once __DIR__.'/dvm_threshold.php';
+require_once __DIR__.'/dvm_usage.php';
 require_once __DIR__.'/dvm_report_escape.php';
 
 function dvm_humanFileSize($sizeObj,$unit="") {
@@ -335,6 +336,26 @@ function dvm_primary_volumes($dvm_config_primary)
     return $trafficTotal;
 }
 
+function dvm_period_detail($iface, $period)
+{
+    global $dvm_config_report;
+    if (!in_array($period, ['s', '5', 'h', 'd', 'm', 'y'], true)) {
+        return dvm_report_query_failed();
+    }
+    $args = " --config /etc/vnstat/vnstat.conf -".$period;
+    $target = " -i ".escapeshellarg($iface)." 2>/dev/null";
+    $html = '';
+    if (in_array($dvm_config_report, ['images', 'both'], true)) {
+        dvm_report_render_query("vnstati".$args." -c 1 -o ".escapeshellarg(dvm_report_image_path($iface, $period)).$target);
+        $html .= "<img alt='Traffic report' src='".dvm_report_html(dvm_report_image_url($iface, $period))."'>";
+    }
+    if ($dvm_config_report !== 'images') {
+        $text = dvm_report_render_query("vnstat".$args.$target, true);
+        $html .= "<pre style='font-size:x-small;'>".dvm_report_html($text)."</pre>";
+    }
+    return $html;
+}
+
 function dvm_build_report()
 {
     global $dvm_config_report;
@@ -359,75 +380,13 @@ function dvm_build_report()
                     $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
                 }
             }
-            if ($dvm_config_report == "both") {
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -s -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "s")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -5 -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "5")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -h -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "h")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -d -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "d")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -m -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "m")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -y -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "y")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-
-                if($db_iface == $dvm_config_primary) {
-                    if(count($db_ifaces_array) > 1) {
-                        $returnStr .= "<tr style='border:2px solid;'>";
-                    } else {
-                        $returnStr .= "<tr>";
-                    }
-                } else {
-                    $returnStr .= "<tr>";
-                }
-                $returnStr .= "<td>". dvm_report_html($db_iface) . $matchedService . "</td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "s")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -s -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "5")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -5 -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "h")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -h -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "d")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -d -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "m")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -m -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "y")) ."'><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -y -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "</tr>";
-            } else if ($dvm_config_report == "images") {
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -s -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "s")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -5 -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "5")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -h -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "h")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -d -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "d")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -m -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "m")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-                dvm_report_render_query("vnstati --config /etc/vnstat/vnstat.conf -y -c 1 -o ". escapeshellarg(dvm_report_image_path($db_iface, "y")) ." -i ". escapeshellarg($db_iface) ." 2>/dev/null");
-
-                if($db_iface == $dvm_config_primary) {
-                    if(count($db_ifaces_array) > 1) {
-                        $returnStr .= "<tr style='border:2px solid;'>";
-                    } else {
-                        $returnStr .= "<tr>";
-                    }
-                } else {
-                    $returnStr .= "<tr>";
-                }
-                $returnStr .= "<td>". dvm_report_html($db_iface) . $matchedService . "</td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "s")) ."'></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "5")) ."'></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "h")) ."'></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "d")) ."'></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "m")) ."'></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><img src='". dvm_report_html(dvm_report_image_url($db_iface, "y")) ."'></details></td>";
-                $returnStr .= "</tr>";
-            } else {
-                if($db_iface == $dvm_config_primary) {
-                    if(count($db_ifaces_array) > 1) {
-                        $returnStr .= "<tr style='border:2px solid;'>";
-                    } else {
-                        $returnStr .= "<tr>";
-                    }
-                } else {
-                    $returnStr .= "<tr>";
-                }
-                $returnStr .= "<td>". dvm_report_html($db_iface) . $matchedService . "</td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -s -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -5 -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -h -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -d -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -m -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "<td><details><summary>...</summary><pre style='font-size:x-small;'>".dvm_report_html(dvm_report_render_query("vnstat --config /etc/vnstat/vnstat.conf -y -i ". escapeshellarg($db_iface) ." 2>/dev/null", true))."</pre></details></td>";
-                $returnStr .= "</tr>";
+            $returnStr .= $db_iface == $dvm_config_primary && count($db_ifaces_array) > 1
+                ? "<tr style='border:2px solid;'>" : "<tr>";
+            $returnStr .= "<td>".dvm_report_html($db_iface).$matchedService."</td>";
+            foreach (['s', '5', 'h', 'd', 'm', 'y'] as $period) {
+                $returnStr .= "<td><details><summary>...</summary>".dvm_period_detail($db_iface, $period)."</details></td>";
             }
+            $returnStr .= "</tr>";
         }
     } else {
         $returnStr .= "<tr>";
@@ -799,8 +758,38 @@ if(!empty($_GET["mode"])) {
         $dvm_report_data_available = true;
         $GLOBALS['dvm_report_samples'] = [];
         switch($_GET["mode"]) {
+            case "history":
+                $primary = html_entity_decode($dvm_config_primary, ENT_QUOTES, 'UTF-8');
+                $iface = $_GET['iface'] ?? $primary;
+                $period = $_GET['period'] ?? 'd';
+                $choices = array_values(array_unique(array_merge([$primary], dvm_getInterfaces() ?: [])));
+                if (!is_string($iface) || !is_string($period) || !in_array($iface, $choices, true)) {
+                    $dvm_retarr['error']['response'] = 'Interface unavailable';
+                    break;
+                }
+                $history = dvm_usage_history($iface, $period);
+                $dvm_report_data_available = $history !== null;
+                $dvm_retarr['success'] = ['interfaces'=>$choices, 'history'=>$history, 'primary'=>$primary,
+                    'sampleStale'=>$history['sampleStale'] ?? true, 'collectedAt'=>$history['collectedAt'] ?? null];
+                if ($iface === $primary && $history) {
+                    $dvm_retarr['success']['allowance'] = dvm_current_allowance($GLOBALS['dvm_config_cfg'] ?? [],
+                        $period === 'd' ? $history : null);
+                }
+                break;
             case "widget":
                 $dvm_retarr["success"] = dvm_widget_report($_GET['iface'] ?? null);
+                $cfg = $GLOBALS['dvm_config_cfg'] ?? [];
+                if (!empty($cfg['ALLOWANCE']) && ($_GET['iface'] ?? null) === ($cfg['PRIMARY'] ?? 'eth0')) {
+                    $dvm_retarr['success']['allowance'] = dvm_current_allowance($cfg);
+                }
+                break;
+            case "detail":
+                $iface = $_GET['iface'] ?? null;
+                if (!is_string($iface) || !in_array($iface, dvm_getInterfaces() ?: [], true)) {
+                    $dvm_retarr['error']['response'] = 'Interface unavailable';
+                    break;
+                }
+                $dvm_retarr['success']['response'] = dvm_period_detail($iface, $_GET['period'] ?? null);
                 break;
             case "report":
                 $dvm_funcout = dvm_build_report();
@@ -812,6 +801,7 @@ if(!empty($_GET["mode"])) {
                 break;
             case "lightreport":
                 $dvm_funcout = dvm_build_report_light();
+                $dvm_retarr["success"]["samples"] = $GLOBALS["dvm_report_samples"];
                 if($dvm_funcout) {
                     $dvm_retarr["success"]["response"] = $dvm_funcout;
                 } else {

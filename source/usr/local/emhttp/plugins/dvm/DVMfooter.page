@@ -180,7 +180,7 @@ $dvm_body = <<<EOT
         <span role="columnheader"><i class="fa fa-arrow-up" aria-hidden="true"></i>Upload</span>
     </div>
     $dvm_rows
-</div></div>
+</div><div class="dvm-budget" hidden><span></span><progress aria-label="Monthly allowance used" max="100"></progress></div></div>
 EOT;
 if (!$dvm_legacy) {
     $pluginname = 'DVM';

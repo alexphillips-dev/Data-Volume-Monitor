@@ -202,6 +202,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             root = Path(folder)
             for name in ['fixture_boot/vnstat', 'fixture_source/vnstat', 'fixture_runtime']:
                 (root / name).mkdir(parents=True)
+            (root / 'fixture_boot/allowance-state.json').write_text('{}')
             (root / 'fixture_source/default.cfg').write_text('SERVICE="disable"\n')
             (root / 'fixture_source/vnstat/vnstat.conf').write_text(';DatabaseDir "/var/lib/vnstat"\n')
             for name in ['dvm-custom-alarms.sh', 'dvm-user-actions.sh']:
@@ -215,6 +216,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             source = source.replace('/etc/rc.d/rc.vnstat', './service').replace('/boot/config/plugins/dvm', 'fixture_boot').replace('/usr/local/emhttp/plugins/dvm', 'fixture_source').replace('/etc/vnstat', 'fixture_runtime').replace('/tmp/dvm*notified', 'fixture_notified*')
             result = subprocess.run([BASH], input='chown() { :; }\n' + source, text=True, capture_output=True, cwd=root)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((root / 'fixture_boot/allowance-state.json').exists())
             self.assertIn('DatabaseDir "/etc/vnstat"', (root / 'fixture_runtime/vnstat.conf').read_text())
             self.assertEqual((root / 'fixture_runtime/vnstat.db').read_bytes(), b'preserved history')
             self.assertIn('custom persisted helper', (root / 'fixture_runtime/custom-helper.sh').read_text())
@@ -225,6 +227,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             root = Path(folder)
             for name in ['fixture_boot/vnstat', 'fixture_source/vnstat', 'fixture_runtime', 'active_database', 'default_database']:
                 (root / name).mkdir(parents=True)
+            (root / 'fixture_boot/allowance-state.json').write_text('{}')
             (root / 'fixture_source/default.cfg').write_text('SERVICE="disable"\n')
             (root / 'fixture_source/vnstat/vnstat.conf').write_text(';DatabaseDir "/var/lib/vnstat"\n')
             for name in ['dvm-custom-alarms.sh', 'dvm-user-actions.sh']:
@@ -239,6 +242,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             result = subprocess.run([BASH], input='chown() { :; }\nphp() { printf "%s\\n" "$*" > outcome-cleanup; }\n' + source, text=True, capture_output=True, cwd=root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / 'outcome-cleanup').read_text().strip(), 'fixture_source/include/dvm_outcome_store.php clear')
+            self.assertFalse((root / 'fixture_boot/allowance-state.json').exists())
             self.assertIn('DatabaseDir "/mnt/cache/active_database"', (root / 'fixture_runtime/vnstat.conf').read_text())
             self.assertFalse((root / 'active_database/vnstat.db').exists())
             self.assertEqual((root / 'default_database/vnstat.db').read_text(), 'old default history')
@@ -250,6 +254,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             root = Path(folder)
             for name in ['fixture_boot/vnstat', 'fixture_source/vnstat', 'fixture_runtime']:
                 (root / name).mkdir(parents=True)
+            (root / 'fixture_boot/allowance-state.json').write_text('{}')
             (root / 'fixture_source/default.cfg').write_text('SERVICE="disable"\n')
             for name in ['vnstat.conf', 'dvm-custom-alarms.sh', 'dvm-user-actions.sh']:
                 (root / 'fixture_source/vnstat' / name).write_text('# default\n')
@@ -262,6 +267,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / 'fixture_runtime/vnstat.db').read_bytes(), b'latest runtime traffic')
             self.assertIn('custom helper', (root / 'fixture_runtime/custom-helper.sh').read_text())
+            self.assertEqual((root / 'fixture_boot/allowance-state.json').read_text(), '{}')
             self.assertIn('extra config', (root / 'fixture_runtime/extra.conf').read_text())
 
 

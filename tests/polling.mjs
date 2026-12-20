@@ -33,7 +33,7 @@ function harness(script = inline, entry = 'getDVMFooter') {
     $.get=(url,data,success)=>request({url,data},success);
     $.ajax=options=>request(options);
     class ClockDate extends Date { constructor(...args) {super(...(args.length?args:[clock]));} static now(){return clock;} }
-    const context={$,Date:ClockDate,timers:{},console,
+    const context={$,Date:ClockDate,timers:{},console,document:{hidden:false},DVMDetails:{update(){},visible:()=>true},
         setTimeout(fn,delay) {const id=nextTimer++;scheduled.set(id,{fn,delay});return id;},
         clearTimeout(id) {scheduled.delete(id);},
         addEventListener(name,fn) {(events[name]??=[]).push(fn);},
@@ -138,6 +138,7 @@ const cases={
             ResizeObserver:class {constructor(fn){handlers.resize=fn;} observe(){} disconnect(){}},
             Option:class {constructor(label,value){this.value=value;}}
         });
+        const budget=Object.assign(node('.dvm-budget'),{hidden:true,firstChild:{},lastChild:{}});
         h.context.DVMDashboard.mount(node('tile'),30000,'Last Day',h.context.timers);
         const snapshot=(iface, value)=>({success:{dataAvailable:true,response:Array(10).fill(value).join(';'),
             iface,interfaces:['eth0','eth1'],sampleStale:false,collectedAt:1000}});
@@ -146,15 +147,21 @@ const cases={
         assert.equal(node('select').options[1].value,'eth1');
         h.tick(); // position host control
         h.tick();
-        h.resolve(2,snapshot('eth0','initial'));
+        const sample=snapshot('eth0','initial');
+        sample.success.allowance={percent:60,remaining:400,size:1000,unit:'GB',reset:'2026-12-31'};
+        h.resolve(2,sample);
+        assert.match(budget.firstChild.textContent,/60.0% used/);
+        assert.equal(budget.lastChild.value,60);
         assert.equal(values[0].innerHTML,'initial');
         h.tick();
         h.resolve(3,{success:{...snapshot('eth0','bad').success,response:'too;few'}});
         assert.equal(values[0].innerHTML,'initial');
         assert.equal(node('.dvm-collected').dataset.state,'stale');
+        assert.match(budget.firstChild.textContent,/stale/);
         h.tick();
         node('select').value='eth1';
         handlers.change();
+        assert.ok(budget.hidden);
         assert.ok(h.requests[1].aborted && h.requests[4].aborted);
         h.resolve(4,snapshot('eth0','late'));
         h.fail(5);
@@ -177,18 +184,18 @@ const cases={
         assert.ok(h.requests[9].aborted && h.requests[10].aborted);
         assert.equal(h.scheduled.size,0);
     },
-    'both report tables retain the last complete batch after a partial failure'() {
+    'collapsed details make no requests and overview keeps its last complete sample'() {
         const settings=fs.readFileSync(new URL('DVMsettings.page',root),'utf8');
         const script=settings.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1]
             .split('$(function()')[0].replace(/let filters = <\?[\s\S]*?\?>;/,'let filters = "";')
             .replace(/<\?[\s\S]*?\?>/g,'');
         const normalized=script.replace(/interval:\s*,/,'interval:30000,');
         const h=harness(normalized,'getDVMReports');
-        h.resolve(0,{success:{dataAvailable:true,response:'full first'}});h.resolve(1,{success:{dataAvailable:true,response:'light first'}});
-        assert.equal(h.elements['.dvm_report'].content,'full first');
+        assert.equal(h.requests.length,1);
+        assert.equal(h.requests[0].options.data.mode,'lightreport');
+        h.resolve(0,{success:{dataAvailable:true,response:'light first'}});
         assert.equal(h.elements['.dvm_lightreport'].content,'light first');
-        h.tick();h.resolve(2,{success:{dataAvailable:true,response:'partial newer'}});h.fail(3);
-        assert.equal(h.elements['.dvm_report'].content,'full first');
+        h.tick();h.fail(1);
         assert.equal(h.elements['.dvm_lightreport'].content,'light first');
         assert.match(h.elements['#dvm_reports_status'].label,/stale/);
     },

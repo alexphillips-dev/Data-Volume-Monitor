@@ -31,6 +31,9 @@ ACTIONS="/etc/vnstat/dvm-user-actions.sh"
 NOTIFY="/usr/local/emhttp/plugins/dynamix/scripts/notify"
 THRESHOLD="/usr/local/emhttp/plugins/dvm/include/dvm_threshold.php"
 OUTCOMES="/usr/local/emhttp/plugins/dvm/include/dvm_outcome_store.php"
+STATE_ROOT=/var/run/dvm/outcomes
+# shellcheck source=/dev/null
+source /usr/local/emhttp/plugins/dvm/scripts/workload_state || exit 1
 HOST="$(echo "$HOSTNAME" | awk '{print toupper($0)}')"
 SUBJECT="[${HOST}] DVM"
 ACTIONS_LOADED=0
@@ -64,11 +67,6 @@ if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; th
     echo "Configuration changed while reading it; no actions performed."
     exit 1
 fi
-if [ "$DRY_RUN" -eq 0 ] && [ -z "$RETRY_RULE" ] &&
-   [ "$GOODNOTIFY" != enable ] && [ "$BADNOTIFY" != enable ] && [ "$GOODACTIONS" != enable ] && [ "$BADACTIONS" != enable ]; then
-    echo "All notifications and user actions are disabled... exiting"
-    exit 0
-fi
 pgrep -x vnstatd >/dev/null 2>&1
 PROCESS_STATUS=$?
 if [ "$PROCESS_STATUS" -eq 1 ]; then
@@ -77,6 +75,20 @@ if [ "$PROCESS_STATUS" -eq 1 ]; then
 elif [ "$PROCESS_STATUS" -ne 0 ]; then
     echo "Unable to determine whether the DVM service is running; no actions performed."
     exit 1
+fi
+
+if [ "$DRY_RUN" = 0 ] && [ -z "$RETRY_RULE" ] && [ "$ALLOWNOTIFY" = enable ] && [ "$ALLOWANCE" != 0 ]; then
+    snapshot=$(sha256sum < "$CONFIG") || exit 1
+    if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then exit 1; fi
+    if ! php /usr/local/emhttp/plugins/dvm/include/dvm_allowance_notify.php "${snapshot%% *}"; then
+        echo "Allowance check unavailable or warning delivery failed."
+        RUN_EXIT=1
+    fi
+fi
+if [ "$DRY_RUN" -eq 0 ] && [ -z "$RETRY_RULE" ] &&
+   [ "$GOODNOTIFY" != enable ] && [ "$BADNOTIFY" != enable ] && [ "$GOODACTIONS" != enable ] && [ "$BADACTIONS" != enable ]; then
+    echo "Threshold notifications and user actions are disabled... exiting"
+    exit "$RUN_EXIT"
 fi
 
 dvm_measure_rule() {
@@ -137,6 +149,7 @@ dvm_process_rule() {
     local result transition=no actions notifications docker_target vm_target custom_function docker_operation vm_operation verb vm_verb
     local retry_codes component_code final_status=0 description notify_kind notify_subject
     local period_name period_title direction
+    local receipt="$STATE_ROOT/$rule" OWNED_RESULT
     local -a codes=(disabled disabled disabled disabled)
     if [ -n "$RETRY_RULE" ] && [ "$RETRY_RULE" != "$rule" ]; then return 0; fi
     [ -z "$RETRY_RULE" ] || RETRY_HANDLED=1
@@ -179,6 +192,9 @@ dvm_process_rule() {
         notify_kind=normal; notify_subject="Notice ${SUBJECT} (${iface}): ${period_title} ${mode^^} OK"
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
+        if [ "${RESTOREOWNED:-enable}" != disable ] && [ "$result" = normal ]; then
+            echo "Recovery requires a matching verified workload change. Preview lists candidates only."
+        fi
         echo "DRY RUN: ${result}; new transition: ${transition}; actions: ${actions}; notifications: ${notifications}. No actions or state changes performed."
         if [ "$transition" == yes ] && [ "$actions" == enable ]; then
             if [ -n "$docker_target" ] && [ "$docker_target" != disable ]; then
@@ -239,15 +255,28 @@ dvm_process_rule() {
         echo "Unable to record automation attempt; no actions performed."
         return 1
     fi
+    if [ "$result" = exceeded ] && [ -z "$RETRY_RULE" ]; then
+        rm -f -- "$receipt.docker" "$receipt.vm" || return 1
+    fi
     # Consume the transition before starting side effects. If interrupted, the
     # running outcome remains visible and is never silently replayed by cron.
     if [ "$result" == exceeded ]; then touch "$marker" || return 1; else rm -f "$marker" || return 1; fi
     if [ "${codes[0]}" == pending ]; then
-        docker "$docker_operation" "$docker_target" 2>&1 | logger -t dvm-notify
-        codes[0]="${PIPESTATUS[0]}"
+        if [ "${RESTOREOWNED:-enable}" = disable ]; then
+            docker "$docker_operation" "$docker_target" 2>&1 | logger -t dvm-notify
+            codes[0]="${PIPESTATUS[0]}"
+        else
+            dvm_owned_docker "$docker_target" "$docker_operation" "$receipt.docker"
+            codes[0]="$OWNED_RESULT"
+        fi
     fi
     if [ "${codes[1]}" == pending ]; then
-        if dvm_set_vm_links "$vm_target" "$vm_operation" "$alarm" "$iface"; then codes[1]=0; else codes[1]=1; fi
+        if [ "${RESTOREOWNED:-enable}" = disable ]; then
+            if dvm_set_vm_links "$vm_target" "$vm_operation" "$alarm" "$iface"; then codes[1]=0; else codes[1]=1; fi
+        else
+            dvm_owned_vm "$vm_target" "$vm_operation" "$receipt.vm"
+            codes[1]="$OWNED_RESULT"
+        fi
     fi
     if [ "${codes[2]}" == pending ]; then
         # Docker/VM operations can take time. Revalidate now, and source only a
@@ -275,11 +304,13 @@ dvm_process_rule() {
     fi
     if [ "${codes[0]}" != disabled ]; then
         if [ "${codes[0]}" == deferred ]; then description+=" Docker recovery was deferred by another rule."
+        elif [ "${codes[0]}" == skipped ]; then description+=" Docker container left unchanged."
         elif [ "${codes[0]}" == 0 ]; then description+=" Docker container '${docker_target}' ${verb} with success."
         else description+=" Docker container '${docker_target}' ${verb} with errors (see SYSLOG)."; fi
     fi
     if [ "${codes[1]}" != disabled ]; then
         if [ "${codes[1]}" == deferred ]; then description+=" VM link recovery was deferred by another rule."
+        elif [ "${codes[1]}" == skipped ]; then description+=" VM network links left unchanged."
         elif [ "${codes[1]}" == 0 ]; then description+=" VM '${vm_target}' ${vm_verb} with success."
         else description+=" VM '${vm_target}' ${vm_verb} with errors (see SYSLOG)."; fi
     fi

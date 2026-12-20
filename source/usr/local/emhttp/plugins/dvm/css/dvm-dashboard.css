@@ -231,3 +231,6 @@
     #tblDVMDash .dvm-description { border: none; padding: 0; }
     #tblDVMDash .tile-header-main { font-size: 1.16em; }
 }
+
+#tblDVMDash .dvm-budget { padding: 0 1.3em 1em; color: var(--muted); font-size: 12px; }
+#tblDVMDash .dvm-budget progress { width: 100%; height: 7px; accent-color: var(--blue); }

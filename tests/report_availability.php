@@ -12,7 +12,8 @@ $dispatch = substr($source, $boundary);
 eval('namespace ReportAvailabilityTest; use \\SimpleXMLElement;'.$definitions);
 $failure = '';
 function query_result($command) {
-    global $failure;
+    global $failure, $requested;
+    if (preg_match('/^vnstat[i]? --config \S+ -([s5hdmy]) /',$command,$m)) $requested[]=$m[1];
     if (strpos($command, '--showconfig') !== false) return ["SaveInterval 1\nUpdateInterval 20\nMonthRotate 1\nMonthRotateAffectsYears 0\nUseUTC 0", 0];
     if (strpos($command, '--dbiflist') !== false) {
         return $failure === 'interfaces' ? ['', 1] : ['Interfaces in database: eth0 eth1', 0];
@@ -38,9 +39,9 @@ function exec($command, &$output, &$status) {
 function dvm_threshold_evaluate() { return 'error'; }
 function error_log($message) { return true; } // Expected fixture failures must not write a host log.
 function check($condition, $message) { if (!$condition) throw new \RuntimeException($message); }
-function response($mode, $iface = null) {
+function response($mode, $iface = null, $requestedPeriod = null) {
     global $dispatch;
-    $_GET = ['mode' => $mode, 'iface' => $iface];
+    $_GET = ['mode' => $mode, 'iface' => $iface, 'period' => $requestedPeriod];
     ob_start();
     // eval inside a function needs the dispatch availability variable explicitly global.
     global $dvm_report_data_available;
@@ -98,11 +99,18 @@ $failure = 'missing-traffic';
 check(response('footer')['dataAvailable'] === false, 'Missing traffic structure was accepted');
 $failure = 'xml-exit-error';
 check(response('footer')['dataAvailable'] === false, 'Valid-looking XML from a failed process was accepted');
+$failure = '';
+$requested = [];
+check(response('detail','eth0','h')['dataAvailable'] && $requested === ['h'], 'Detail requested more than one period');
+check(!response('detail','eth0','invalid')['dataAvailable'] && $requested === ['h'], 'Invalid period was queried');
 $failure = 'textquery';
+check(!response('detail','eth0','h')['dataAvailable'], 'Failed individual detail accepted');
 check(response('report')['dataAvailable'] === false, 'Failed detailed text query was not observed');
 $failure = 'empty-text';
 check(response('report')['dataAvailable'] === false, 'Empty detailed text query was accepted');
 $failure = 'imagequery'; $dvm_config_report = 'images';
+check(!response('detail','eth0','d')['dataAvailable'], 'Failed detail image accepted');
+check(response('lightreport')['dataAvailable'], 'Image failure affected overview');
 check(response('report')['dataAvailable'] === false, 'Failed image query was not observed');
 $failure = '';
 check(response('footer')['dataAvailable'] === true, 'Failure state leaked into the next request');
