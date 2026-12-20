@@ -91,6 +91,7 @@
     border-radius: .4em;
     margin-right: .25em;
 }
+#tblDVMDash .dvm-description, #tblDVMDash .dvm-row { font-size: .94em; }
 #tblDVMDash .dvm-description {
     min-width: 0;
     padding-left: .95em;
@@ -104,7 +105,7 @@
     text-transform: none;
     color: inherit;
 }
-#tblDVMDash .dvm-meta { flex-wrap: wrap; gap: .2em .4em; font-size: .93em; }
+#tblDVMDash .dvm-meta { flex-wrap: wrap; gap: .2em .4em; font-size: max(11px, .93em); }
 #tblDVMDash .dvm-gray-orb, #tblDVMDash .dvm-collected, #tblDVMDash .dvm-wait { color: var(--muted); }
 #tblDVMDash .dvm-choice { position: relative; gap: 0; margin: 0; max-width: 90%; }
 #tblDVMDash .dvm-choice select {

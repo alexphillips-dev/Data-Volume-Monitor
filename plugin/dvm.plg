@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.20.01">
+<!ENTITY version   "2026.12.20.02">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.20.01-x86_64-1">
-<!ENTITY plgMD5    "948b338d51257b5df8ffff48f098b240">
+<!ENTITY plgNAME   "dvm-2026.12.20.02-x86_64-1">
+<!ENTITY plgMD5    "3a12ef6eb87535f2629b1371bdb0cec5">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,8 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.20.02
+- Slightly reduce the Dashboard title and traffic table text while keeping the graph height and settings and collapse buttons unchanged.
 ###2026.12.20.01
 - Follow download and upload speeds on a rolling 60-second Dashboard graph. Inspect samples by pointer or keyboard. Live sampling pauses when the widget is collapsed or the tab is hidden.
 - Compare five vnStat periods in a responsive layout with light and dark themes. Temporarily switch interfaces without changing the primary interface, footer or alerts.
