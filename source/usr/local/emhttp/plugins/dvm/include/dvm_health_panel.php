@@ -1,9 +1,4 @@
-Menu="DVMsettings:4"
-Title="System Health"
-Tag="heartbeat"
-Markdown="false"
----
-<link rel="stylesheet" href="/plugins/dvm/css/dvm-insights.css?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/css/dvm-insights.css')?>">
+<?php if (!isset($dvm_panel_dir)) return; ?>
 <section class="dvm-insights" id="dvm-health">
     <div class="dvm-toolbar">
         <button type="button" id="dvm-check">Check system health</button>
@@ -18,4 +13,3 @@ Markdown="false"
         <button type="button" id="dvm-download">Download reviewed JSON</button>
     </details>
 </section>
-<script src="/plugins/dvm/js/dvm-health.js?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/js/dvm-health.js')?>"></script>

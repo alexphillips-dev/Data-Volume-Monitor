@@ -44,7 +44,7 @@
                 tabs[i].tabIndex = i === index ? 0 : -1;
             });
             try { root.sessionStorage.setItem(key, active.id); } catch (_) { /* Storage is optional. */ }
-            onChange();
+            onChange(active);
         }
 
         // Reveal invalid fields before the browser tries to focus them.
@@ -54,8 +54,8 @@
         }, true);
         let saved;
         try { saved = root.sessionStorage.getItem(key); } catch (_) { /* Start on Service. */ }
-        select(Math.max(0, panels.findIndex(panel => panel.id === saved)));
         list.hidden = false;
+        select(Math.max(0, panels.findIndex(panel => panel.id === saved)));
     }
     root.DVMSettings = {mount};
 })(window);

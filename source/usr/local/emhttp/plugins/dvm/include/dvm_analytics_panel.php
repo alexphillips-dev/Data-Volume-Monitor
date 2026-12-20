@@ -1,10 +1,4 @@
-Menu="DVMsettings:3"
-Title="Traffic Analytics"
-Tag="area-chart"
-Markdown="false"
----
-<?php require_once '/usr/local/emhttp/plugins/dvm/include/dvm_config.php'; ?>
-<link rel="stylesheet" href="/plugins/dvm/css/dvm-insights.css?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/css/dvm-insights.css')?>">
+<?php if (!isset($dvm_panel_dir)) return; ?>
 <section id="dvm-analytics" class="dvm-insights">
     <div class="dvm-toolbar">
         <label>Interface <select data-field="iface"><option value="<?=$dvm_config_primary?>"><?=$dvm_config_primary?></option></select></label>
@@ -43,6 +37,3 @@ Markdown="false"
         </details>
     </div>
 </section>
-<script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/js/dvm-poll.js')?>"></script>
-<script src="/plugins/dvm/js/dvm-analytics.js?v=<?=hash_file('sha256','/usr/local/emhttp/plugins/dvm/js/dvm-analytics.js')?>"></script>
-<script>$(function(){ DVMAnalytics.mount(document.getElementById('dvm-analytics')); });</script>

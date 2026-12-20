@@ -108,11 +108,19 @@ Do not force a downgrade or remove the plugin to bypass that result.
 
 ## Diagnostics, editor, and automation
 
-- [ ] Switch through all seven DVM Settings tabs by keyboard and touch. Confirm the
+- [ ] Switch through all ten DVM Settings tabs by keyboard and touch. Confirm the
   selected tab survives reload, hidden controls stay out of the focus order and
   wide threshold tables scroll within the page. Edit across shared tabs and use
   Apply. Compare all three groups against runtime and flash settings after reload.
   Confirm invalid allowance input opens the right tab.
+- [ ] After upgrading, confirm the editor, analytics and health tools appear
+  once in DVM Settings. Check the native file picker. Switch tabs while editing
+  a disposable file and verify the draft survives. Cancel and verify other form
+  values stay in place. Reload the selected editor tab and confirm the default
+  file loads before Save becomes available.
+- [ ] Change the analytics range, visit System Health and return. Verify the
+  range persists and history requests pause while hidden. Confirm health checks
+  run only on request and the preview survives a tab switch.
 - [ ] Verify action status refreshes only while Diagnostics is visible. Navigate
   away during a request and return. Check that Retry stays disabled until a fresh
   response arrives and that switching tabs never starts a workload operation.

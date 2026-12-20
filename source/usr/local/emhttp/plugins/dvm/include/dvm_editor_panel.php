@@ -1,9 +1,4 @@
-Menu="DVMsettings:2"
-Title="DVM Configuration Editor"
-Tag="cog"
-Markdown="false"
----
-<?
+<?php
 /* Copyright Derek Macias (parts of code from NUT package)
  * Copyright macester (parts of code from NUT package)
  * Copyright gfjardim (parts of code from NUT package)
@@ -24,16 +19,15 @@ Markdown="false"
  * included in all copies or substantial portions of the Software.
  *
  */
+if (!isset($dvm_panel_dir)) return;
 ?>
-<?require_once '/usr/local/emhttp/plugins/dvm/include/dvm_config.php';?>
 <link type="text/css" rel="stylesheet" href="<?=autov('/webGui/styles/jquery.filetree.css');?>">
 <link type="text/css" rel="stylesheet" href="<?=autov('/plugins/dvm/css/codemirror.min.css');?>">
 <link type="text/css" rel="stylesheet" href="<?=autov('/plugins/dvm/css/dracula.min.css');?>">
 <style type="text/css">
-    .CodeMirror { border: 1px solid #eee; cursor: text; margin-top: 15px; margin-bottom: 10px; }
-    .CodeMirror pre.CodeMirror-placeholder { color: #999; }
-    .errortext {color: #EF3D47;display: none;}
-    .fileTree {color:#486dba;width:305px;max-height:150px;overflow:scroll;position:absolute;z-index:100;display:none;}
+    #dvm-panel-editor .CodeMirror { border: 1px solid #eee; cursor: text; margin-top: 15px; margin-bottom: 10px; }
+    #dvm-panel-editor .CodeMirror pre.CodeMirror-placeholder { color: #999; }
+    #dvm-panel-editor .fileTree {color:#486dba;width:305px;max-height:150px;overflow:scroll;position:absolute;z-index:100;display:none;}
 </style>
 
 <span style="float:right;margin-right:10px"><a href="https://humdi.net/vnstat/man/vnstat.conf.html" target="_blank" title="DVM Configuration Manual"><i class="fa fa-file-text-o"></i> <u>Configuration Manual</u></a></span>
@@ -45,8 +39,8 @@ Markdown="false"
 
 <br>
 
-<form id="editform" method="POST">
-<img id="editfolder" style="cursor:pointer;margin-left: 10px;" src="/webGui/images/explore.png" >
+<form id="editform" method="POST" autocomplete="off" onsubmit="return false">
+<img id="editfolder" style="cursor:pointer;margin-left: 10px;" src="/webGui/images/explore.png" alt="Browse configuration files">
 
 <input id="editfile" type="text" name="editfile" value="" readonly="" data-picktop="/etc/vnstat" data-pickcloseonfile="true" data-pickfilter="conf,sh" data-pickroot="/etc/vnstat" data-pickfolders="false" required="required" >
 
@@ -70,11 +64,34 @@ Markdown="false"
 <script src="<?=autov('/plugins/dvm/js/properties.min.js');?>"></script>
 
 <script type="text/javascript">
-$(function(){
+function dvmOpenEditor(panel) {
+    if (panel.dvmResumeEditor) {
+        panel.dvmResumeEditor();
+        return;
+    }
+    if (!window.CodeMirror || typeof $('#editfile').fileTreeAttach !== 'function') {
+        $('#editdata').prop('disabled', true);
+        $('#btnCancel').prop('disabled', true);
+        $('#editstatus').text('Editor unavailable. Refresh the page to reload its controls.');
+        return;
+    }
+    // Browsers can restore the filename before the editor has loaded its contents.
+    var needsLoad = true;
     $('#btnCancel').click(function() {
-        if (!confirmLeaving('leave the editor')) return;
-        allowNavigation = true;
-        location = '/Settings/DVMsettings';
+        if (saving || !confirmLeaving('leave the editor')) return;
+        // Cancel only this draft. Navigating away would discard edits in other tabs.
+        needsLoad = true;
+        loadGeneration++;
+        loadedFile = null;
+        editor.setValue('');
+        editor.clearHistory();
+        editor.setOption('readOnly', true);
+        $('#editstatus').text('');
+        $('#editfile').val('');
+        updateSaveState();
+        var service = document.getElementById('dvm-tab-service');
+        if (service) { service.click(); service.focus(); }
+        else panel.dvmResumeEditor();
     });
 
     var editor = CodeMirror.fromTextArea($('#editdata')[0], {
@@ -90,7 +107,6 @@ $(function(){
     var loadedFile = null;
     var saving = false;
     var loadedSnapshot = '';
-    var allowNavigation = false;
 
     function backendError(data, fallback) {
         return data && typeof data.error === 'string' && data.error.trim() ? data.error : fallback;
@@ -106,13 +122,14 @@ $(function(){
     }
 
     window.addEventListener('beforeunload', function (event) {
-        if (!allowNavigation && (saving || hasUnsavedChanges())) {
+        if (saving || hasUnsavedChanges()) {
             event.preventDefault();
             event.returnValue = '';
         }
     });
 
     function updateSaveState() {
+        $('#btnCancel').prop('disabled', saving);
         $('#btnSubmit').prop('disabled', saving || loadedFile === null || loadedFile !== $('#editfile').val());
     }
 
@@ -136,6 +153,7 @@ $(function(){
                 return;
             }
             editor.setValue(data);
+            editor.clearHistory();
             editor.setOption('readOnly', false);
             loadedFile = selectedFile;
             loadedSnapshot = editor.getValue();
@@ -153,8 +171,15 @@ $(function(){
 
     $('#editfile').on('change', loadSelectedFile);
 
-    $('#editfile').val("/etc/vnstat/vnstat.conf");
-    loadSelectedFile();
+    panel.dvmResumeEditor = function () {
+        editor.refresh();
+        if (needsLoad) {
+            needsLoad = false;
+            $('#editfile').val('/etc/vnstat/vnstat.conf');
+            loadSelectedFile();
+        }
+    };
+    panel.dvmResumeEditor();
 
     $('#btnSubmit').click(function () {
         if (saving || loadedFile === null || loadedFile !== $('#editfile').val()) return;
@@ -179,5 +204,5 @@ $(function(){
             updateSaveState();
         });
     });
-});
+}
 </script>

@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const page = fs.readFileSync(new URL('../source/usr/local/emhttp/plugins/dvm/DVMeditor.page', import.meta.url), 'utf8');
+const page = fs.readFileSync(new URL('../source/usr/local/emhttp/plugins/dvm/include/dvm_editor_panel.php', import.meta.url), 'utf8');
 const script = page.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1]
     .replace(/<\?[\s\S]*?\?>/g, 'default');
 
-function harness() {
-    const fields = {editfile: '', editdata: ''};
+function harness(restored = '') {
+    const fields = {editfile: restored, editdata: ''};
     const handlers = {}, props = {}, texts = {}, requests = [], messages = [], events = {};
     let value = '';
     const editor = {
-        setSize() {}, setOption() {}, on() {}, setValue(next) { value = next; },
+        refresh() {}, clearHistory() {}, setSize() {}, setOption() {}, on() {}, setValue(next) { value = next; },
         getValue() { return value; }, save() { fields.editdata = value; }
     };
     function $(arg) {
@@ -39,12 +39,16 @@ function harness() {
     }
     $.getJSON = request;
     $.post = request;
-    const context = {$, CodeMirror: {fromTextArea: () => editor}, swal: message => messages.push(message),
+    const panel = {};
+    const document = {getElementById:()=>({click(){events.cancelled=true;},focus(){}})};
+    const context = {$, document, CodeMirror: {fromTextArea: () => editor}, swal: message => messages.push(message),
         confirmResult:true, confirm() {return context.confirmResult;}, location:'',
         addEventListener(name, fn) {events[name]=fn;}};
     context.window=context;
     vm.runInNewContext(script, context);
-    return {fields, handlers, props, texts, requests, messages, editor, context,
+    assert.equal(requests.length,0);
+    context.dvmOpenEditor(panel);
+    return {resume:()=>context.dvmOpenEditor(panel),events,fields, handlers, props, texts, requests, messages, editor, context,
         choose(path) { fields.editfile = path; handlers['editfile.change'](); },
         save() { handlers['btnSubmit.click'](); },
         resolve(index, value) { requests[index].resolve(value); requests[index].settle?.(); },
@@ -54,6 +58,25 @@ function harness() {
 }
 
 const cases = {
+    'a browser-restored path cannot skip the initial load or enable Save'() {
+        const h=harness('/etc/vnstat/dvm-user-actions.sh');
+        assert.equal(h.requests.length,1);
+        assert.equal(h.requests[0].data.editfile,'/etc/vnstat/vnstat.conf');
+        assert.equal(h.props['btnSubmit.disabled'],true);
+    },
+    'switching tabs keeps the same editor, pending load and unsaved snapshot'() {
+        const h=harness();h.resume();assert.equal(h.requests.length,1);
+        h.resolve(0,'original');h.editor.setValue('draft');h.resume();
+        assert.equal(h.editor.getValue(),'draft');assert.equal(h.wouldWarnOnLeave(),true);
+        assert.equal(h.requests.length,1);
+    },
+    'confirmed Cancel leaves settings mounted and reloads only on editor return'() {
+        const h=harness();h.resolve(0,'original');h.editor.setValue('draft');
+        h.handlers['btnCancel.click']();assert.equal(h.events.cancelled,true);
+        assert.equal(h.context.location,'');assert.equal(h.wouldWarnOnLeave(),false);
+        assert.equal(h.requests.length,1);h.resume();assert.equal(h.requests.length,2);
+        h.resolve(1,'current');assert.equal(h.editor.getValue(),'current');
+    },
     'Save before the initial load does not write an empty file'() {
         const h = harness(); h.save();
         assert.equal(h.requests.filter(r => r.url.endsWith('dvm_save.php')).length, 0);

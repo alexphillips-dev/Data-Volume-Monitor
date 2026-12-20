@@ -4,6 +4,7 @@ $root = __DIR__.'/../source/usr/local/emhttp/plugins/dvm';
 require $root.'/include/dvm_inventory.php';
 require $root.'/include/dvm_release.php';
 
+function autov($path) { return $path; }
 function mk_option($selected, $value, $label) {
     return '<option value="'.htmlspecialchars($value).'"'.($selected === $value ? ' selected' : '').'>'.htmlspecialchars($label).'</option>';
 }
@@ -17,6 +18,8 @@ function render_settings($running) {
     $config = file_get_contents($root.'/include/dvm_config.php');
     check(preg_match('/(\$dvm_config_service[\s\S]*?)(?=\$dvm_config_running)/', $config, $mapping), 'Missing setting mappings');
     eval($mapping[1]);
+    $dvm_panel_dir = $root.'/include';
+    $display = ['theme'=>'black'];
     $dvm_config_running = $running;
     $dvm_config_installed_backend = 'vnStat 2.14';
     $dvm_interface_inventory = ['status'=>'ok','items'=>['eth0','eth1']];
@@ -40,7 +43,15 @@ $dom = new DOMDocument();
 @$dom->loadHTML('<!doctype html><html><body>'.$html.'</body></html>');
 $xpath = new DOMXPath($dom);
 $expected = ['service'=>'SERVICE','display'=>'PRIMARY','allowance'=>'ALLOWANCE','automation'=>'BADACTIONS',
-    'primary'=>'RXLIMITH','secondary'=>'CUSTOM6LIMIT','diagnostics'=>'MANUALCHECK'];
+    'primary'=>'RXLIMITH','secondary'=>'CUSTOM6LIMIT','diagnostics'=>'MANUALCHECK',
+    'editor'=>'editdata','analytics'=>'dvm-analytics','health'=>'dvm-health'];
+check($xpath->query('//form[@id="editform" and not(ancestor::form)]')->length === 1, 'Editor must have an independent form');
+foreach (['DVMeditor', 'DVManalytics', 'DVMhealth'] as $obsolete) {
+    check(!is_file($root.'/'.$obsolete.'.page'), 'Duplicate standalone tool registration');
+}
+foreach (['dvm-poll.js','dvm-insights.css','dvm-health.js','dvm-analytics.js','codemirror.min.js'] as $asset) {
+    check(substr_count($html, '/'.$asset) === 1, 'Missing or duplicated '.$asset);
+}
 check($xpath->query('//*[@data-dvm-tab]')->length === count($expected), 'Unexpected settings tab count');
 foreach ($expected as $id=>$field) {
     check($xpath->query("//*[@id='dvm-panel-$id' and @data-dvm-tab]//*[@id='$field']")->length === 1, 'Missing '.$field.' in '.$id);

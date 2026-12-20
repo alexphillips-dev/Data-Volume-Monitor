@@ -324,6 +324,7 @@
         document.addEventListener('visibilitychange',sync);
         root.DVMAnalytics.dispose=dispose;
         sync();
+        return sync;
     }
 
     root.DVMAnalytics={mount,windowRows,totals,csv};

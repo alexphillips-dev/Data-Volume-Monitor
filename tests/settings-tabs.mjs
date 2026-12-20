@@ -8,12 +8,12 @@ const page = fs.readFileSync(new URL('DVMcontrol.page', base), 'utf8');
 const saved = new Map();
 
 function mount(storage) {
-    let focus, syncs = 0;
+    let focus, active, syncs = 0;
     const panels = Array.from(page.matchAll(/id="(dvm-panel-[a-z]+)" data-dvm-tab="([^"]+)"/g),
-        ([,id,dvmTab]) => ({id,dataset:{dvmTab},contains:form=>form.id==='service' && id==='dvm-panel-service',
+        ([,id,dvmTab]) => ({id,dataset:{dvmTab},contains:form=>['service','editor'].includes(form.id) && id==='dvm-panel-'+form.id,
             setAttribute(name,value){this[name]=value;}}));
-    const forms = [['service'],['display','allowance','automation'],['primary','secondary']].map(keys => ({
-        id:keys[0], contains:panel=>keys[0]!=='service' && keys.includes(panel.id.slice(10))
+    const forms = [['service'],['display','allowance','automation'],['primary','secondary'],['editor']].map(keys => ({
+        id:keys[0], contains:panel=>keys.length>1 && keys.includes(panel.id.slice(10))
     }));
     const purge = {dataset:{dvmFor:'dvm-panel-display'}};
     const tabs = [];
@@ -30,11 +30,12 @@ function mount(storage) {
     })};
     const window = {sessionStorage:storage};
     vm.runInNewContext(source,{window,document});
-    const init = () => window.DVMSettings.mount(control,()=>syncs++);
+    const init = () => window.DVMSettings.mount(control,panel=>{active=panel;syncs++;});
     init(); init();
-    assert.equal(tabs.length,7);
+    assert.equal(tabs.length,10);
     assert.equal(syncs,1);
     function expect(index, form) {
+        assert.equal(active,panels[index]);
         assert.deepEqual(panels.filter(p=>!p.hidden),[panels[index]]);
         assert.deepEqual(forms.filter(f=>!f.hidden).map(f=>f.id),form ? [form] : []);
         assert.equal(purge.hidden,index!==1);
@@ -55,9 +56,12 @@ function mount(storage) {
 const storage = {getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
 const ui = mount(storage);
 ui.expect(0,'service');
-ui.key(0,'ArrowLeft',6);ui.expect(6);
-ui.key(6,'ArrowRight',0);
-ui.key(0,'End',6);ui.key(6,'Home',0);
+ui.key(0,'ArrowLeft',9);ui.expect(9);
+ui.key(9,'ArrowRight',0);
+ui.key(0,'End',9);ui.key(9,'Home',0);
+ui.click(7);ui.expect(7,'editor');
+ui.key(7,'ArrowRight',8);ui.expect(8);
+mount(storage).expect(8);
 ui.click(1);ui.expect(1,'display');
 ui.click(3);ui.expect(3,'display');
 ui.invalid(2);ui.expect(2,'display');

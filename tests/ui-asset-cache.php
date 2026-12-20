@@ -6,7 +6,8 @@ function autov($path) { global $fixture; return $path . '?v=' . filemtime($fixtu
 $failures = 0;
 try {
     foreach (['DVMfooter.page' => ['dvm-poll.js'], 'DVMsettings.page' => ['dvm-poll.js'],
-              'DVMcontrol.page' => ['dvm-poll.js', 'dvm-outcomes.js', 'dvm-settings.js', 'dvm-settings.css']] as $page => $assets) {
+              'DVMcontrol.page' => ['dvm-poll.js', 'dvm-outcomes.js', 'dvm-settings.js', 'dvm-settings.css',
+                                    'dvm-insights.css', 'dvm-analytics.js', 'dvm-health.js']] as $page => $assets) {
         $source = file_get_contents(__DIR__ . '/../source/usr/local/emhttp/plugins/dvm/' . $page);
         foreach ($assets as $asset) {
             $lines = array_values(array_filter(explode("\n", $source), function ($line) use ($asset) {

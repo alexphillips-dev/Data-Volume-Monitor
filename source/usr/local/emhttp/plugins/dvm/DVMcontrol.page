@@ -47,10 +47,12 @@ $dvm_restore_status = trim((string)@file_get_contents('/var/run/dvm/restore-stat
 $custom_iface_string = "{$dvm_config_custom1_interface};{$dvm_config_custom2_interface};{$dvm_config_custom3_interface};{$dvm_config_custom4_interface};{$dvm_config_custom5_interface};{$dvm_config_custom6_interface}";
 $custom_iface_array = explode(";", trim($custom_iface_string)) ?? [];
 $double_primary = in_array($dvm_config_primary,$custom_iface_array);
+$dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 ?>
 
 <link rel="stylesheet" href="/plugins/dvm/css/dvm-settings.css?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/css/dvm-settings.css');?>">
+<link rel="stylesheet" href="/plugins/dvm/css/dvm-insights.css?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/css/dvm-insights.css');?>">
 <div id="dvm-control">
 <div class="dvm-settings-header">
     <div class="dvm-settings-tabs" role="tablist" aria-label="DVM settings" hidden></div>
@@ -749,10 +751,22 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 </div>
 <input id="REFRESHOUTCOMES" type="button" value="Refresh action status">
 </div>
+
+<div id="dvm-panel-editor" data-dvm-tab="DVM Configuration Editor">
+    <?php require $dvm_panel_dir.'/dvm_editor_panel.php'; ?>
+</div>
+<div id="dvm-panel-analytics" data-dvm-tab="Traffic Analytics">
+    <?php require $dvm_panel_dir.'/dvm_analytics_panel.php'; ?>
+</div>
+<div id="dvm-panel-health" data-dvm-tab="System Health">
+    <?php require $dvm_panel_dir.'/dvm_health_panel.php'; ?>
+</div>
 </div>
 <script src="/plugins/dvm/js/dvm-settings.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-settings.js');?>"></script>
 <script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-poll.js');?>"></script>
 <script src="/plugins/dvm/js/dvm-outcomes.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-outcomes.js');?>"></script>
+<script src="/plugins/dvm/js/dvm-analytics.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-analytics.js');?>"></script>
+<script src="/plugins/dvm/js/dvm-health.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-health.js');?>"></script>
 <script type="text/javascript">
 function checkRUNNING(){
    if ($('#SERVICE').val() === 'enable')
@@ -874,8 +888,17 @@ $(function() {
 
     checkRUNNING();
     checkLIMITS();
-    if (window.DVMSettings) DVMSettings.mount(document.getElementById('dvm-control'), actionOutcomes.sync);
-    else actionOutcomes.sync();
+    var syncAnalytics;
+    function showSettingsPanel(active) {
+        actionOutcomes.sync();
+        if (syncAnalytics) syncAnalytics();
+        else if ((!active || active.id === 'dvm-panel-analytics') && window.DVMAnalytics) {
+            syncAnalytics = DVMAnalytics.mount(document.getElementById('dvm-analytics'));
+        }
+        if (!active || active.id === 'dvm-panel-editor') dvmOpenEditor(document.getElementById('dvm-panel-editor'));
+    }
+    if (window.DVMSettings) DVMSettings.mount(document.getElementById('dvm-control'), showSettingsPanel);
+    else showSettingsPanel();
 
 });
 </script>

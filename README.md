@@ -161,6 +161,10 @@ place. The browser remembers the selected tab for the current session.
 **Automation** share an Apply button. **Primary Limits** and **Secondary
 Limits** share another. Apply each group before leaving the page.
 
+The same tab bar includes **DVM Configuration Editor**, **Traffic Analytics**
+and **System Health**. The editor uses its own Save button. Analytics refreshes
+while visible, and health checks run only when requested.
+
 1. In **Interfaces & Display**, select the physical interface to monitor as **Primary Network
    Interface**. The shipped default is `eth0`; choose the interface appropriate
    for your server and click **Apply**.
@@ -380,6 +384,11 @@ warning record. Both resets clear it. A failed delivery normally retries after
 Warnings never trigger workload actions.
 
 ## Custom scripts and configuration editor
+
+Open **DVM Settings** and select **DVM Configuration Editor**. The editor
+loads the default file on first use. Switching tabs keeps the draft until you
+leave or reload the page. Cancel returns to Service after discarding the draft
+and leaves other settings in place.
 
 The editor reads direct regular `.conf` and `.sh` files inside `/etc/vnstat`.
 Other paths, nested files, unsupported types, and symlinks are rejected. Wait for
