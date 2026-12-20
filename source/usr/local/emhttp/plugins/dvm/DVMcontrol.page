@@ -269,7 +269,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </dl>
 
     <blockquote class="inline_help">
-        <p>This setting will enable a dashboard with data volume metrics for the primary network interface (as configured above) on your system front page.</p>
+        <p>Show live speeds and vnStat totals on the Dashboard. The widget starts on the primary interface. Selecting another interface there leaves your saved settings and alerts unchanged.</p>
     </blockquote>
 
     <dl>

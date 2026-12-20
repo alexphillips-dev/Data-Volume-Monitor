@@ -42,7 +42,7 @@ function harness(script = inline, entry = 'getDVMFooter') {
     context.window=context;vm.createContext(context);
     if (fs.existsSync(helperPath)) vm.runInContext(fs.readFileSync(helperPath,'utf8'),context);
     vm.runInContext(script,context);
-    context[entry]();
+    if (entry) context[entry]();
     return {context,requests,elements,scheduled,
         tick() {const next=scheduled.entries().next().value;if(!next)return;scheduled.delete(next[0]);clock+=next[1].delay;next[1].fn();},
         resolve(index,body) {requests[index].success?.(body);requests[index].always?.();},
@@ -118,23 +118,64 @@ const cases={
         assert.equal(target.attrs['data-dvm-state'],'fresh');
         assert.equal(target.content,'valid metrics with dvm-threshold-error');
     },
-    'each dashboard branch waits for a complete valid batch'() {
-        const functions=[...footer.matchAll(/var dvmDashboardPoll = null;[\s\S]*?\n}\n(?=\$\(function|function addDVMDashboard)/g)];
-        assert.equal(functions.length,2);
-        for (const [source] of functions) {
-            const h=harness(source.replace(/<\?[\s\S]*?\?>/g,'30000'),'getDVMDashboard');
-            h.resolve(0,{success:{dataAvailable:true,response:'first mini'}});
-            assert.notEqual(h.elements['.dvm_mini_dash'].content,'first mini');
-            assert.equal(h.scheduled.size,0);
-            h.resolve(1,{success:{dataAvailable:true,response:Array(10).fill('green-text').join(';')}});
-            assert.equal(h.elements['.dvm_mini_dash'].content,'first mini');
-            h.tick();h.resolve(2,{success:{dataAvailable:true,response:'partial new mini'}});h.fail(3);
-            assert.equal(h.elements['.dvm_mini_dash'].content,'first mini');
-            assert.equal(h.elements['.dvm_mini_dash'].attrs['data-dvm-state'],'stale');
-            h.tick();h.resolve(4,{success:{dataAvailable:true,response:'invalid batch mini'}});h.resolve(5,{success:{dataAvailable:true,response:'too;few'}});
-            assert.equal(h.elements['.dvm_mini_dash'].content,'first mini');
-            assert.equal(h.elements['.dvm_mini_dash'].attrs['data-dvm-state'],'stale');
+    'dashboard keeps complete snapshots, isolates selections and suspends sampling'() {
+        const h = harness(fs.readFileSync(new URL('js/dvm-dashboard.js',root),'utf8'), null);
+        const handlers = {}, nodes = {}, values = Array.from({length:10}, () => ({}));
+        let expanded = true;
+        function node(name) {
+            return nodes[name] ??= {
+                dataset:{}, append(){}, value:'eth0', isConnected:true, classList:{toggle(){}},
+                getClientRects:()=>name === '.dvm-volumes' && !expanded ? [] : [1],
+                addEventListener(event,fn) {handlers[event]=fn;}, removeEventListener(){},
+                setAttribute(key,value){this[key]=value;}, getAttribute(key){return this[key];},
+                removeAttribute(key){delete this[key];}, querySelector:node,
+                querySelectorAll(sel) {return sel === '.dvm-value' ? values : [];},
+                replaceChildren(...opts) {this.options=opts;this.length=opts.length;}
+            };
         }
+        Object.assign(h.context, {
+            document:node('document'), matchMedia:()=>({matches:true}),
+            ResizeObserver:class {constructor(fn){handlers.resize=fn;} observe(){} disconnect(){}},
+            Option:class {constructor(label,value){this.value=value;}}
+        });
+        h.context.DVMDashboard.mount(node('tile'),30000,'Last Day',h.context.timers);
+        const snapshot=(iface, value)=>({success:{dataAvailable:true,response:Array(10).fill(value).join(';'),
+            iface,interfaces:['eth0','eth1'],sampleStale:false,collectedAt:1000}});
+        assert.equal(h.requests.length,2);
+        h.resolve(0,{success:{...snapshot('eth0','').success,dataAvailable:false}});
+        assert.equal(node('select').options[1].value,'eth1');
+        h.tick(); // position host control
+        h.tick();
+        h.resolve(2,snapshot('eth0','initial'));
+        assert.equal(values[0].innerHTML,'initial');
+        h.tick();
+        h.resolve(3,{success:{...snapshot('eth0','bad').success,response:'too;few'}});
+        assert.equal(values[0].innerHTML,'initial');
+        assert.equal(node('.dvm-collected').dataset.state,'stale');
+        h.tick();
+        node('select').value='eth1';
+        handlers.change();
+        assert.ok(h.requests[1].aborted && h.requests[4].aborted);
+        h.resolve(4,snapshot('eth0','late'));
+        h.fail(5);
+        assert.equal(node('.dvm-collected').textContent,'Unavailable');
+        assert.equal(node('.dvm-wait').textContent,'Sampling…');
+        expanded=false; handlers.resize();
+        assert.ok(h.requests[6].aborted);
+        h.tick(); h.resolve(7,snapshot('eth1','recovered'));
+        assert.equal(values[9].innerHTML,'recovered');
+        assert.equal(node('.dvm-collected').dataset.state,'fresh');
+        expanded=true; handlers.resize();
+        assert.equal(h.requests[8].options.data.iface,'eth1');
+        h.resolve(8,{sample:null});
+        assert.equal(node('.dvm-wait').textContent,'Live traffic unavailable');
+        h.context.document.hidden=true; handlers.visibilitychange();
+        assert.equal(h.scheduled.size,0);
+        h.context.document.hidden=false; handlers.visibilitychange();
+        assert.equal(h.requests.length,11);
+        h.leave();
+        assert.ok(h.requests[9].aborted && h.requests[10].aborted);
+        assert.equal(h.scheduled.size,0);
     },
     'both report tables retain the last complete batch after a partial failure'() {
         const settings=fs.readFileSync(new URL('DVMsettings.page',root),'utf8');

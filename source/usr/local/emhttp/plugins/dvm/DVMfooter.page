@@ -50,10 +50,6 @@ Link="nav-user"
 .dvm-gray-orb {
     color: lightgray;
 }
-.dvm_dashboard_status {
-    display: block;
-    font-size: 0.8em;
-}
 </style>
 <?require_once '/usr/local/emhttp/plugins/dvm/include/dvm_config.php';?>
 <script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-poll.js');?>"></script>
@@ -115,198 +111,107 @@ $(function()
 </script>
 <?endif;?>
 
-<?if(version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.12.0-beta5', '>')):?>
 <?if(stripos($path, "dashboard") !== false && $dvm_config_running && $dvm_config_dashb == "enable" && !empty($dvm_config_primary)):?>
+<link rel="stylesheet" href="/plugins/dvm/css/dvm-dashboard.css?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/css/dvm-dashboard.css');?>">
+<script src="/plugins/dvm/js/dvm-dashboard.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-dashboard.js');?>"></script>
 <?
-$pluginname = "DVM";
-
-if(version_compare(parse_ini_file('/etc/unraid-version')['version'],'7.1.99', '>')) {
-// -------------------------------------------------------------
-// RESPONSIVE DASHBOARD
-// -------------------------------------------------------------
-$mytiles[$pluginname]['column2'] =
-<<<EOT
-<tbody id="tblDVMDash" title="_(DVM)_">
-    <tr>
-    <td>
-        <span class='tile-header'>
-        <span class='tile-header-left'>
-          <i class='fa fa-pie-chart f32'></i>
-          <div class='section'>
-              <h3 class='tile-header-main'>_(Data Volume Monitor)_</h3>
-              <span><span><i class="dvmorbicon"></i></span><span class="dvm_mini_dash"><em>Loading...</em></span><small class="dvm_dashboard_status" role="status" aria-live="polite"></small></span>
-          </div>
-        </span>
-        <span class='tile-header-right'>
-            <span class='tile-ctrl'>
-            </span>
-            <span class='tile-header-right-controls'>
-            <a href='/Settings/DVMsettings' title='_(Go to DVM Settings)_'>
-                <i class='fa fa-fw fa-cog control'></i>
-            </a>
-            </span>
-        </span>
-        </span>
-    </td>
-    </tr>
-    <tr><td><span class="w36">Last 5 Minutes:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_5rx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_5tx">-</span></span></td></tr>
-    <tr><td><span class="w36">Last Hour:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_hrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_htx">-</span></span></td></tr>
-    <tr><td><span class="w36">Last Day:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_drx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_dtx">-</span></span></td></tr>
-    <tr><td><span class="w36">Last Month:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_mrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_mtx">-</span></span></td></tr>
-    <tr><td><span class="w36">Last Year:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_yrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_ytx">-</span></span></td></tr>
+$dvm_version = parse_ini_file('/etc/unraid-version')['version'];
+$dvm_legacy = version_compare($dvm_version, '6.12.0-beta6', '<');
+$dvm_responsive = version_compare($dvm_version, '7.1.99', '>');
+$dvm_theme = in_array($display['theme'] ?? '', ['white', 'azure'], true) ? 'light' : 'dark';
+$dvm_periods = ['5' => 'Last 5 Minutes', 'h' => 'Last Hour', 'd' => 'Last Day', 'm' => 'Last Month', 'y' => 'Last Year'];
+$dvm_period = $dvm_periods[$dvm_config_footerformat] ?? 'Last Day';
+$dvm_rows = '';
+foreach ($dvm_periods as $key => $label) {
+    $icon = in_array($key, [5, 'h'], true) ? 'clock-o' : 'calendar-o';
+    $dvm_rows .= <<<EOT
+    <div role="row" class="dvm-row" data-period="$key">
+        <span role="rowheader"><i class="fa fa-$icon" aria-hidden="true"></i>$label</span>
+        <span role="cell"><i class="fa fa-arrow-down" aria-hidden="true"></i><span class="dvm-value">—</span></span>
+        <span role="cell"><i class="fa fa-arrow-up" aria-hidden="true"></i><span class="dvm-value">—</span></span>
+    </div>
+EOT;
+}
+$dvm_settings = $dvm_legacy ? '/Dashboard/DVMsettings' : '/Settings/DVMsettings';
+$dvm_controls = "<a href='$dvm_settings' title='Go to DVM Settings' aria-label='Data Volume Monitor settings'><i class='fa fa-fw fa-cog control'></i></a>";
+if ($dvm_legacy) {
+    $dvm_controls .= '<i class="fa fa-fw chevron" id="dvm_view" onclick="toggleChevron(\'dvm_view\',0)" title="Show or hide content"></i>';
+}
+$dvm_header = <<<EOT
+<div class="dvm-wrap"><div class="dvm-head tile-header">
+    <div class="dvm-identity">
+        <i class="fa fa-pie-chart dvm-logo" aria-hidden="true"></i>
+        <div class="dvm-description">
+            <h3 class="tile-header-main">Data Volume Monitor</h3>
+            <div class="dvm-meta">
+                <i class="dvmorbicon fa fa-circle dvm-gray-orb"></i>
+                <label class="dvm-choice">
+                    <select aria-label="Dashboard network interface"><option value="$dvm_config_primary">$dvm_config_primary / $dvm_period</option></select>
+                    <i class="fa fa-chevron-down" aria-hidden="true"></i>
+                </label>
+                <small class="dvm-collected" role="status">Loading…</small>
+            </div>
+            <div class="dvm-summary"></div>
+        </div>
+    </div>
+    <div class="dvm-graph" tabindex="0" role="img" aria-label="Live download and upload over 60 seconds">
+        <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+                <linearGradient id="dvm-rx-fill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".48"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+                <linearGradient id="dvm-tx-fill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".42"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+            </defs>
+            <g>
+                <path fill="url(#dvm-rx-fill)"/><path fill="url(#dvm-tx-fill)"/>
+                <path class="dvm-line dvm-rx"/><path class="dvm-line dvm-tx"/>
+            </g>
+            <line y2="100" visibility="hidden"/>
+        </svg>
+        <span class="dvm-wait">Sampling…</span>
+        <output hidden></output>
+    </div>
+    <span class="tile-header-right"><span class="tile-header-right-controls">$dvm_controls</span></span>
+</div></div>
+EOT;
+$dvm_body = <<<EOT
+<div class="dvm-wrap"><div class="dvm-volumes" role="table" aria-label="Traffic volumes">
+    <div class="dvm-row" role="row">
+        <span role="columnheader">Time Range</span>
+        <span role="columnheader"><i class="fa fa-arrow-down" aria-hidden="true"></i>Download</span>
+        <span role="columnheader"><i class="fa fa-arrow-up" aria-hidden="true"></i>Upload</span>
+    </div>
+    $dvm_rows
+</div></div>
+EOT;
+if (!$dvm_legacy) {
+    $pluginname = 'DVM';
+    $dvm_title = $dvm_responsive ? '_(DVM)_' : 'DVM';
+    $mytiles[$pluginname]['column2'] = <<<EOT
+<tbody id="tblDVMDash" title="$dvm_title" class="dvm-$dvm_theme">
+    <tr><td class="dvm-top">$dvm_header</td></tr>
+    <tr><td class="dvm-bottom">$dvm_body</td></tr>
 </tbody>
 EOT;
 } else {
-// -------------------------------------------------------------
-// NON-RESPONSIVE DASHBOARD
-// -------------------------------------------------------------
-$mytiles[$pluginname]['column2'] =
-<<<EOT
-<tbody id="tblDVMDash" title="DVM">
-<tr>
-<td>
-<i class="fa fa-pie-chart f32"></i>
-<div class="section">Data Volume Monitor<br>
-<span><i class="dvmorbicon"></i></span><span class="dvm_mini_dash"><em>Loading...</em></span><small class="dvm_dashboard_status" role="status" aria-live="polite"></small>
-<br><br>
-</div>
-<a href="/Settings/DVMsettings" title="Go to DVM Settings"><i class="fa fa-fw fa-cog control"></i></a>
-</td></tr>
-<tr><td><span class="w36">Last 5 Minutes:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_5rx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_5tx">-</span></span></td></tr>
-<tr><td><span class="w36">Last Hour:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_hrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_htx">-</span></span></td></tr>
-<tr><td><span class="w36">Last Day:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_drx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_dtx">-</span></span></td></tr>
-<tr><td><span class="w36">Last Month:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_mrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_mtx">-</span></span></td></tr>
-<tr><td><span class="w36">Last Year:</span><span class="w26"><i class="fa fa-arrow-down"></i> <span class="dvm_yrx">-</span></span><span class="w26"><i class="fa fa-arrow-up"></i> <span class="dvm_ytx">-</span></span></td></tr>
-</tbody>
-EOT;
-}
 ?>
-<script type="text/javascript">
-var dvmDashboardPoll = null;
-function getDVMDashboard() {
-    if (!dvmDashboardPoll) dvmDashboardPoll = DVMPoll.create({
-        key: 'getDVMDashboard', timerStore: timers,
-        interval: <?=max(abs(isset($display['refresh']) ? $display['refresh'] : 0),(30 * 1000))?>,
-        requests: [{key:'mini', data:{mode:'dashboardmini'}}, {key:'dashboard', data:{mode:'dashboard'}}],
-        isActive: function () { return $('.dvm_mini_dash').length > 0; },
-        validate: function (responses) { return responses.dashboard.success.response.split(';').length === 10; },
-        render: function (responses) {
-            $('.dvm_mini_dash').html(responses.mini.success.response);
-            var data = responses.dashboard;
-            var metrics = data.success.response.split(';');
-            $('.dvm_5rx').html(metrics[0]);
-            $('.dvm_5tx').html(metrics[1]);
-            $('.dvm_hrx').html(metrics[2]);
-            $('.dvm_htx').html(metrics[3]);
-            $('.dvm_drx').html(metrics[4]);
-            $('.dvm_dtx').html(metrics[5]);
-            $('.dvm_mrx').html(metrics[6]);
-            $('.dvm_mtx').html(metrics[7]);
-            $('.dvm_yrx').html(metrics[8]);
-            $('.dvm_ytx').html(metrics[9]);
-
-            if(data.success.response.includes("red-text")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-circle red-orb");
-                $(".dvmorbicon").attr("title","Monitored - Limits Exceeded");
-            } else if(data.success.response.includes("dvm-threshold-error")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-exclamation-triangle");
-                $(".dvmorbicon").attr("title","Threshold status unavailable");
-            } else if(data.success.response.includes("green-text")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-circle green-orb");
-                $(".dvmorbicon").attr("title","Monitored - Limits Not Exceeded");
-            } else {
-                $(".dvmorbicon").attr("class", "dvmorbicon dvmorbiconactive fa fa-circle dvm-gray-orb");
-                $(".dvmorbicon").attr("title","Monitored - No Limits");
-            }
-        },
-        onState: function (state) {
-            DVMPoll.annotate($('.dvm_mini_dash'), $('.dvm_dashboard_status'), state);
-        }
-    });
-    dvmDashboardPoll.start();
-}
-$(function(){
-    getDVMDashboard();
-});
-</script>
-<?endif;?>
-<?endif;?>
-
-<?if(version_compare(parse_ini_file('/etc/unraid-version')['version'],'6.12.0-beta6', '<')):?>
-<?if(stripos($path, "dashboard") !== false && $dvm_config_running && $dvm_config_dashb == "enable" && !empty($dvm_config_primary)):?>
 <table id="dvm_dashboard" style="display: none;">
-<thead sort=''><tr class='hidden'><td></td><td colspan='3'></td></tr></thead>
-<tbody sort='' class='sortable'>
-<tr><td></td><td colspan='3' class='next'><i class='icon-diagnostics'></i><div class='section'>Data Volume Monitor<br>
-<span><i class="dvmorbicon"></i></span><span class="dvm_mini_dash"><em>Loading...</em></span><small class="dvm_dashboard_status" role="status" aria-live="polite"></small><br><br></div>
-<i class='fa fa-fw chevron' id='dvm_view' onclick='toggleChevron("dvm_view",0)'></i>
-<a href='/Dashboard/DVMsettings' title='Go to DVM Settings'><i class='fa fa-fw fa-cog chevron'></i></a>
-</td><td></td></tr>
-<tr class='dvm_view'><td></td><td><span>Last 5 Minutes:</span></td><td><span><i class="ups fa fa-arrow-down"></i> <span class="dvm_5rx">-</span></span></td><td><span><i class="ups fa fa-arrow-up"></i> <span class="dvm_5tx">-</span></span></td><td></td></tr>
-<tr class='dvm_view'><td></td><td><span>Last Hour:</span></td><td><span><i class="ups fa fa-arrow-down"></i> <span class="dvm_hrx">-</span></span></td><td><span><i class="ups fa fa-arrow-up"></i> <span class="dvm_htx">-</span></span></td><td></td></tr>
-<tr class='dvm_view'><td></td><td><span>Last Day:</span></td><td><span><i class="ups fa fa-arrow-down"></i> <span class="dvm_drx">-</span></span></td><td><span><i class="ups fa fa-arrow-up"></i> <span class="dvm_dtx">-</span></span></td><td></td></tr>
-<tr class='dvm_view'"><td></td><td><span>Last Month:</span></td><td><span><i class="ups fa fa-arrow-down"></i> <span class="dvm_mrx">-</span></span></td><td><span><i class="ups fa fa-arrow-up"></i> <span class="dvm_mtx">-</span></span></td><td></td></tr>
-<tr class='dvm_view'"><td></td><td><span>Last Year:</span></td><td><span><i class="ups fa fa-arrow-down"></i> <span class="dvm_yrx">-</span></span></td><td><span><i class="ups fa fa-arrow-up"></i> <span class="dvm_ytx">-</span></span></td><td></td></tr>
+<thead sort=""><tr class="hidden"><td></td><td colspan="3"></td></tr></thead>
+<tbody id="tblDVMDash" sort="" class="sortable dvm-<?=$dvm_theme?>">
+<tr><td colspan="5" class="next dvm-top"><?=$dvm_header?></td></tr>
+<tr class="dvm_view"><td colspan="5" class="dvm-bottom"><?=$dvm_body?></td></tr>
 </tbody>
 </table>
+<?}?>
 <script type="text/javascript">
-var dvmDashboardPoll = null;
-function getDVMDashboard() {
-    if (!dvmDashboardPoll) dvmDashboardPoll = DVMPoll.create({
-        key: 'getDVMDashboard', timerStore: timers,
-        interval: <?=max(abs(isset($display['refresh']) ? $display['refresh'] : 0),(30 * 1000))?>,
-        requests: [{key:'mini', data:{mode:'dashboardmini'}}, {key:'dashboard', data:{mode:'dashboard'}}],
-        isActive: function () { return $('.dvm_mini_dash').length > 0; },
-        validate: function (responses) { return responses.dashboard.success.response.split(';').length === 10; },
-        render: function (responses) {
-            $('.dvm_mini_dash').html(responses.mini.success.response);
-            var data = responses.dashboard;
-            var metrics = data.success.response.split(';');
-            $('.dvm_5rx').html(metrics[0]);
-            $('.dvm_5tx').html(metrics[1]);
-            $('.dvm_hrx').html(metrics[2]);
-            $('.dvm_htx').html(metrics[3]);
-            $('.dvm_drx').html(metrics[4]);
-            $('.dvm_dtx').html(metrics[5]);
-            $('.dvm_mrx').html(metrics[6]);
-            $('.dvm_mtx').html(metrics[7]);
-            $('.dvm_yrx').html(metrics[8]);
-            $('.dvm_ytx').html(metrics[9]);
-
-            if(data.success.response.includes("red-text")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-circle red-orb");
-                $(".dvmorbicon").attr("title","Monitored - Limits Exceeded");
-            } else if(data.success.response.includes("dvm-threshold-error")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-exclamation-triangle");
-                $(".dvmorbicon").attr("title","Threshold status unavailable");
-            } else if(data.success.response.includes("green-text")) {
-                $(".dvmorbicon").attr("class","dvmorbicon dvmorbiconactive fa fa-circle green-orb");
-                $(".dvmorbicon").attr("title","Monitored - Limits Not Exceeded");
-            } else {
-                $(".dvmorbicon").attr("class", "dvmorbicon dvmorbiconactive fa fa-circle dvm-gray-orb");
-                $(".dvmorbicon").attr("title","Monitored - No Limits");
-            }
-        },
-        onState: function (state) {
-            DVMPoll.annotate($('.dvm_mini_dash'), $('.dvm_dashboard_status'), state);
-        }
-    });
-    dvmDashboardPoll.start();
-}
-function addDVMDashboard() {
-    if ($("#db-box1").length) {
+$(function(){
+    <?if($dvm_legacy):?>
+    if (!$("#db-box1").length) return;
     var i = $("#db-box1 > tbody.sortable").length;
-    dvm_dashboard = $("#dvm_dashboard").detach();
-    dvm_dashboard.find("thead, tbody").attr("sort",i);
-    dvm_dashboard.find("thead, tbody").appendTo('#db-box1');
+    $("#dvm_dashboard").detach().find("thead, tbody").attr("sort", i).appendTo('#db-box1');
     toggleView('dvm_view',true);
     sortTable($('#db-box1'),$.cookie('db-box1'));
-    getDVMDashboard();
-    }
-}
-$(function(){
-    addDVMDashboard();
+    <?endif;?>
+    DVMDashboard.mount(document.getElementById('tblDVMDash'), <?=max(abs($display['refresh'] ?? 0), 30000)?>,
+        <?=json_encode($dvm_period)?>, timers);
 });
 </script>
-<?endif;?>
 <?endif;?>

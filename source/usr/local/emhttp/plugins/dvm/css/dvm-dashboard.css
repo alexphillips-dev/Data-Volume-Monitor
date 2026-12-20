@@ -1,0 +1,232 @@
+/* Copyright 2026 alexphillips-dev. Licensed under GPL-2.0. */
+#tblDVMDash {
+    --ink: #f2f5ff;
+    --muted: #a7b0c6;
+    --blue: #28bdff;
+    --purple: #c679ff;
+    --down: #81dbff;
+    --up: #e2a7ff;
+    --edge: #ffffff15;
+    --stripe: #ffffff09;
+    --base: #10131c;
+    --top: #1a2131;
+    --control: #ffffff0c;
+    --warning: #ffc968;
+    --good: #73e7ae;
+    --bad: #ff888f;
+    background: transparent;
+    border: none;
+    color-scheme: dark;
+}
+#tblDVMDash.dvm-light {
+    --ink: #19263d;
+    --muted: #53647b;
+    --blue: #007db8;
+    --purple: #953cce;
+    --down: #03577f;
+    --up: #702395;
+    --edge: #24376220;
+    --stripe: #2b497608;
+    --base: #fff;
+    --top: #eef5ff;
+    --control: #2138670c;
+    --warning: #8f5000;
+    --good: #006c47;
+    --bad: #b01635;
+    color-scheme: light;
+}
+#tblDVMDash .dvm-top, #tblDVMDash .dvm-bottom {
+    padding: 0;
+    color: var(--ink);
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+    font-size: 14px;
+    line-height: 1.35;
+    background: var(--base);
+}
+#tblDVMDash .dvm-wrap { container-type: inline-size; }
+#tblDVMDash .dvm-top {
+    background: linear-gradient(165deg, var(--top), var(--base) 70%);
+    border-radius: 16px 16px 0 0;
+    box-shadow: inset 0 1px var(--edge);
+}
+#tblDVMDash.dvm-collapsed .dvm-top { border-radius: 16px; }
+#tblDVMDash .dvm-bottom {
+    border-radius: 0 0 16px 16px;
+    box-shadow: inset 0 -1px var(--edge), inset 0 -8px 18px -14px #6579e580;
+}
+#tblDVMDash .dvm-head, #tblDVMDash .dvm-volumes {
+    margin: 0;
+    padding: 1em 1.2em;
+    font-size: 13px;
+    font-size: clamp(12px, 2.2cqi, 16px);
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: normal;
+}
+#tblDVMDash .dvm-head {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .9em;
+}
+#tblDVMDash .dvm-identity, #tblDVMDash .dvm-meta,
+#tblDVMDash .tile-header-right-controls, #tblDVMDash .dvm-choice {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: .5em;
+}
+#tblDVMDash .dvm-logo {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.78em;
+    height: 1.78em;
+    font-size: 2em;
+    color: var(--blue);
+    background: linear-gradient(155deg, #85aeff45, var(--control) 65%);
+    box-shadow: inset 0 1px 2px var(--edge), 0 3px 8px #0001;
+    border-radius: .4em;
+    margin-right: .25em;
+}
+#tblDVMDash .dvm-description {
+    min-width: 0;
+    padding-left: .95em;
+    border-left: 1px solid var(--muted);
+}
+#tblDVMDash .tile-header-main {
+    margin: 0 0 .25em;
+    font-size: 1.39em;
+    line-height: 1.15;
+    font-weight: 700;
+    text-transform: none;
+    color: inherit;
+}
+#tblDVMDash .dvm-meta { flex-wrap: wrap; gap: .2em .4em; font-size: .93em; }
+#tblDVMDash .dvm-gray-orb, #tblDVMDash .dvm-collected, #tblDVMDash .dvm-wait { color: var(--muted); }
+#tblDVMDash .dvm-choice { position: relative; gap: 0; margin: 0; max-width: 90%; }
+#tblDVMDash .dvm-choice select {
+    appearance: none;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0 1.3em 0 0;
+    font: inherit;
+    color: inherit;
+    text-overflow: ellipsis;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    cursor: pointer;
+}
+#tblDVMDash option { background: var(--base); color: var(--ink); }
+#tblDVMDash .dvm-choice i { position: absolute; right: .15em; pointer-events: none; color: var(--muted); font-size: .8em; }
+#tblDVMDash .dvm-collected { font-size: .95em; padding-left: .65em; border-left: 1px solid var(--edge); }
+#tblDVMDash .dvm-summary { display: none; white-space: pre-wrap; }
+#tblDVMDash.dvm-collapsed .dvm-summary { display: block; }
+#tblDVMDash.dvm-collapsed .dvm-graph { display: none; }
+#tblDVMDash.dvm-collapsed .tile-header-right { grid-column: 3; }
+#tblDVMDash .tile-header-right-controls { flex-wrap: nowrap; }
+#tblDVMDash .tile-header-right-controls a { display: flex; text-decoration: none; }
+#tblDVMDash .tile-header-right-controls i {
+    position: static;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 2.15em;
+    height: 2.15em;
+    margin: 0;
+    border-radius: .6em;
+    background: var(--control);
+    color: var(--muted);
+    box-shadow: inset 0 1px var(--edge);
+    cursor: pointer;
+}
+#tblDVMDash .tile-header-right-controls i:hover { color: var(--ink); background: var(--edge); }
+#tblDVMDash :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+#tblDVMDash .dvm-graph {
+    position: relative;
+    min-width: 0;
+    height: 3.6em;
+    cursor: crosshair;
+}
+#tblDVMDash .dvm-graph svg { width: 100%; height: 100%; overflow: hidden; }
+#tblDVMDash .dvm-line { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; stroke-width: 2; }
+#tblDVMDash .dvm-graph line { stroke: var(--muted); vector-effect: non-scaling-stroke; }
+#tblDVMDash .dvm-graph output, #tblDVMDash .dvm-wait {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: 100%;
+    font-size: .86em;
+    text-align: center;
+    pointer-events: none;
+}
+#tblDVMDash .dvm-graph output {
+    color: var(--ink);
+    box-sizing: border-box;
+    padding: .25em .5em;
+    background: var(--top);
+    border-radius: .4em;
+    white-space: pre-wrap;
+    z-index: 1;
+    box-shadow: 0 2px 6px #0002;
+}
+#tblDVMDash .dvm-volumes { padding-top: 0; font-variant-numeric: tabular-nums; }
+#tblDVMDash .dvm-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, 1fr));
+    gap: .8em;
+    border-radius: .65em;
+    box-shadow: inset 0 -1px var(--stripe);
+}
+#tblDVMDash .dvm-row:nth-child(odd) { background: var(--stripe); }
+#tblDVMDash .dvm-row > span {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    padding: .5em .95em;
+    gap: .65em;
+    overflow-wrap: anywhere;
+    border-radius: .6em;
+}
+#tblDVMDash .dvm-row > span:nth-child(2) { background: #28bdff18; }
+#tblDVMDash .dvm-row > span:nth-child(3) { background: #bf54f81c; }
+#tblDVMDash .dvm-row:first-child { color: var(--muted); font-weight: 700; margin-bottom: 2px; box-shadow: inset 0 0 0 1px var(--stripe); }
+#tblDVMDash .dvm-row:first-child > span:nth-child(2) { background: #28bdff23; color: var(--down); }
+#tblDVMDash .dvm-row:first-child > span:nth-child(3) { background: #bf54f828; color: var(--up); }
+#tblDVMDash .dvm-row > span > i { width: 1em; text-align: center; color: var(--muted); }
+#tblDVMDash .dvm-row .fa-arrow-down, #tblDVMDash .dvm-rx, #dvm-rx-fill { color: var(--blue); }
+#tblDVMDash .dvm-row .fa-arrow-up, #tblDVMDash .dvm-tx, #dvm-tx-fill { color: var(--purple); }
+#tblDVMDash .dvm-collected[data-state="stale"], #tblDVMDash .fa-exclamation-triangle { color: var(--warning); }
+#tblDVMDash .green-text, #tblDVMDash .green-orb { color: var(--good); }
+#tblDVMDash .red-text, #tblDVMDash .red-orb { color: var(--bad); }
+
+@container (max-width: 610px) {
+    #tblDVMDash .dvm-head { grid-template-columns: 1fr auto; gap: .55em; }
+    #tblDVMDash .dvm-graph { grid-column: 1 / -1; grid-row: 2; height: 3.3em; }
+    #tblDVMDash .tile-header-right, #tblDVMDash.dvm-collapsed .tile-header-right { grid-column: 2; grid-row: 1; }
+    #tblDVMDash .dvm-row { gap: .4em; }
+    #tblDVMDash .dvm-graph { height: 4.2em; }
+    #tblDVMDash .dvm-row > span { gap: .45em; padding: .48em .55em; }
+}
+@container (max-width: 415px) {
+    #tblDVMDash .dvm-head, #tblDVMDash .dvm-volumes { padding-inline: 7px; }
+    #tblDVMDash .dvm-logo { font-size: 1.45em; }
+    #tblDVMDash .dvm-description { padding-left: .5em; }
+    #tblDVMDash .dvm-collected { border: none; padding: 0; }
+    #tblDVMDash .dvm-row { gap: .25em; }
+    #tblDVMDash .dvm-row > span { padding-inline: .35em; gap: .3em; }
+    #tblDVMDash .dvm-row > span:first-child i { display: none; }
+}
+@container (max-width: 330px) {
+    #tblDVMDash .dvm-logo, #tblDVMDash .dvm-row > span > i { display: none; }
+    #tblDVMDash .dvm-description { border: none; padding: 0; }
+    #tblDVMDash .tile-header-main { font-size: 1.16em; }
+}

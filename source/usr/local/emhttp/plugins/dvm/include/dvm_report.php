@@ -77,10 +77,10 @@ function dvm_getVirtualInterfaceServiceMatches() {
     }
 }
 
-function dvm_isPhysicalInterface($string) {
+function dvm_isPhysicalInterface($string, &$existing_ifaces = null, &$phys_ifaces = null) {
     try {
-        $phys_ifaces = shell_exec("find /sys/class/net/ -type l ! -lname '*/devices/virtual/net/*' 2>/dev/null");
-        $existing_ifaces = shell_exec("find /sys/class/net/ -type l 2>/dev/null");
+        $phys_ifaces = $phys_ifaces ?? shell_exec("find /sys/class/net/ -type l ! -lname '*/devices/virtual/net/*' 2>/dev/null");
+        $existing_ifaces = $existing_ifaces ?? shell_exec("find /sys/class/net/ -type l 2>/dev/null");
 
         if($phys_ifaces && $existing_ifaces) {
 
@@ -105,9 +105,9 @@ function dvm_isPhysicalInterface($string) {
     }
 }
 
-function dvm_isExistingInterface($string) {
+function dvm_isExistingInterface($string, &$existing_ifaces = null) {
     try {
-        $existing_ifaces = shell_exec("find /sys/class/net/ -type l 2>/dev/null");
+        $existing_ifaces = $existing_ifaces ?? shell_exec("find /sys/class/net/ -type l 2>/dev/null");
         if($existing_ifaces) {
             $existing_ifaces_array = explode(PHP_EOL, trim($existing_ifaces));
             return in_array("/sys/class/net/" . $string, $existing_ifaces_array);
@@ -172,8 +172,14 @@ function dvm_getInterfaces()
                 return dvm_report_query_failed();
             }
             $db_ifaces_array = preg_split('/\s+/', trim($db_ifaces_matches[1]));
-            if ($dvm_config_vifaces !== "enable") { $db_ifaces_array = array_filter($db_ifaces_array, 'dvm_isPhysicalInterface'); }
-            if ($dvm_config_oifaces !== "enable") { $db_ifaces_array = array_filter($db_ifaces_array, 'dvm_isExistingInterface'); }
+            // Share sysfs lookups within one inventory only. Later reports must see changes.
+            $existing = $physical = null;
+            foreach ($db_ifaces_array as $key => $name) {
+                if (($dvm_config_vifaces !== "enable" && !dvm_isPhysicalInterface($name, $existing, $physical)) ||
+                    ($dvm_config_oifaces !== "enable" && !dvm_isExistingInterface($name, $existing))) {
+                    unset($db_ifaces_array[$key]);
+                }
+            }
         } else {
             return dvm_report_query_failed();
         }
@@ -283,6 +289,11 @@ function dvm_checkAgainstLimits($iface, $time, $limit, $unit, $mode, $str)
 function dvm_get_primary_metrics()
 {
     global $dvm_config_primary;
+    return dvm_primary_volumes($dvm_config_primary);
+}
+
+function dvm_primary_volumes($dvm_config_primary)
+{
     global $dvm_config_hlimit_rx;
     global $dvm_config_hunit_rx;
     global $dvm_config_dlimit_rx;
@@ -747,12 +758,50 @@ function dvm_build_dashboard_mini() {
     return $returnStr;
 }
 
+// One snapshot supplies both the expanded table and the collapsed summary.
+// A temporary selection never changes the primary interface or its limits.
+function dvm_widget_report($iface)
+{
+    global $dvm_config_primary, $dvm_report_data_available, $dvm_report_samples;
+    $primary = html_entity_decode($dvm_config_primary, ENT_QUOTES, 'UTF-8');
+    // Keep inventory failure separate from availability of primary measurements.
+    $available = $dvm_report_data_available;
+    $interfaces = dvm_getInterfaces();
+    $dvm_report_data_available = $available;
+    $choices = array_values(array_unique(array_merge([$primary], $interfaces ?: [])));
+    $result = ['interfaces' => $choices, 'iface' => $iface, 'response' => ''];
+    if (!is_string($iface) || !in_array($iface, $choices, true)) {
+        dvm_report_query_failed();
+        return $result;
+    }
+    if ($iface === $primary) {
+        $rows = dvm_primary_volumes($iface);
+    } else {
+        $xml = dvm_getXMLforInterface($iface);
+        if (!$xml) return $result;
+        $rows = [];
+        foreach (['5', 'h', 'd', 'm', 'y'] as $period) {
+            $row = [];
+            foreach (['rx', 'tx'] as $direction) {
+                $value = dvm_report_volume($xml, $period, $direction);
+                $row[] = $period === '5' ? $value : dvm_checkCustomLimits($iface, $period, $direction, $value);
+            }
+            $rows[] = $row;
+        }
+    }
+    if ($rows) $result['response'] = implode(';', array_merge(...$rows));
+    return $result + ($dvm_report_samples[$iface] ?? []);
+}
+
 if(!empty($_GET["mode"])) {
     try {
         $dvm_retarr = [];
         $dvm_report_data_available = true;
         $GLOBALS['dvm_report_samples'] = [];
         switch($_GET["mode"]) {
+            case "widget":
+                $dvm_retarr["success"] = dvm_widget_report($_GET['iface'] ?? null);
+                break;
             case "report":
                 $dvm_funcout = dvm_build_report();
                 if($dvm_funcout) {

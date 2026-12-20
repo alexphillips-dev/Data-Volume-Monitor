@@ -105,7 +105,13 @@
             poll();
         }
 
-        function stop() {
+        function stop(resetSample = false) {
+            // Switching interfaces must not carry forward the preceding collection time.
+            if (resetSample) {
+                lastSuccess = collectedAt = null;
+                collectionReported = false;
+                phase = 'loading';
+            }
             active = false;
             busy = false;
             generation++;

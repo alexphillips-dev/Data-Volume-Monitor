@@ -228,6 +228,9 @@ exec '{self.root / 'vnstat'}' "$@"
         self.assertEqual(result.stderr, '')
         results = json.loads(result.stdout)
         for format, modes in results.items():
+            self.assertEqual(modes['widget']['response'], modes['dashboard']['response'])
+            self.assertIn('lo', modes['widget']['interfaces'])
+            self.assertIn('collectedAt', modes['widget'])
             for mode, record in modes.items():
                 with self.subTest(format=format, mode=mode):
                     self.assertTrue(record['available'])

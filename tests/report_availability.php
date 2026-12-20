@@ -38,9 +38,9 @@ function exec($command, &$output, &$status) {
 function dvm_threshold_evaluate() { return 'error'; }
 function error_log($message) { return true; } // Expected fixture failures must not write a host log.
 function check($condition, $message) { if (!$condition) throw new \RuntimeException($message); }
-function response($mode) {
+function response($mode, $iface = null) {
     global $dispatch;
-    $_GET = ['mode' => $mode];
+    $_GET = ['mode' => $mode, 'iface' => $iface];
     ob_start();
     // eval inside a function needs the dispatch availability variable explicitly global.
     global $dvm_report_data_available;
@@ -69,6 +69,27 @@ foreach (['report', 'lightreport'] as $mode) {
     $failure = 'interfaces';
     check(response($mode)['dataAvailable'] === false, 'Failed interface query was not observed for '.$mode);
 }
+$failure = '';
+$dvm_config_oifaces = 'disable';
+$dvm_config_vifaces = 'disable';
+$primary = response('widget', 'eth0');
+$dvm_config_oifaces = 'enable';
+$dvm_config_vifaces = 'enable';
+check($primary['response'] === response('dashboard')['response'], 'Widget did not retain primary thresholds');
+check($primary['interfaces'] === ['eth0', 'eth1'], 'Missing dashboard choices');
+$alternate = response('widget', 'eth1');
+check($alternate['dataAvailable'] && $alternate['iface'] === 'eth1' && isset($alternate['collectedAt'])
+    && strpos($alternate['response'], 'dvm-threshold-error') === false, 'Primary threshold leaked to secondary interface');
+$dvm_config_custom1_interface = 'eth1';
+$dvm_config_custom1_time = 'h'; $dvm_config_custom1_mode = 'tx';
+$dvm_config_custom1_limit = '1'; $dvm_config_custom1_unit = 'B';
+check(substr_count(response('widget', 'eth1')['response'], 'dvm-threshold-error') === 1, 'Secondary threshold was not applied');
+$dvm_config_custom1_interface = 'noiface';
+check(response('widget', 'unknown')['dataAvailable'] === false, 'Unknown selection was accepted');
+$failure = 'interfaces';
+check(response('widget', 'eth0')['dataAvailable'] === true, 'Inventory failure suppressed primary measurements');
+check(response('widget', 'eth1')['dataAvailable'] === false, 'Missing inventory accepted an alternate');
+check($dvm_config_primary === 'eth0', 'Selection changed primary');
 $failure = 'partial';
 check(response('lightreport')['dataAvailable'] === false, 'Partially failed interface measurements advanced availability');
 $failure = 'malformed';

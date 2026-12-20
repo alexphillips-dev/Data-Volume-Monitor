@@ -273,9 +273,22 @@ The main page offers text metrics, vnStat-generated images, or both. Images
 require the host's image-generation support. The traffic overview stays visible;
 the **Detailed Reports** section starts collapsed. Expand it, then select a
 period's arrow to read the detailed report. Refreshes preserve whether the
-section is open or closed. The dashboard summarizes the
-primary interface. The footer's miniature period can be five minutes, hour,
-day, month, or year.
+section is open or closed. The dashboard starts on the primary interface.
+Use its interface selector to view another vnStat interface until you reload.
+This leaves the footer, saved settings and alerts unchanged. Collapsing the
+widget shows totals for the configured miniature period, which can be five
+minutes, hour, day, month, or year.
+
+The cyan download and purple upload lines show transfer speeds over the last
+60 seconds. Hover or focus the graph and use the arrow keys to inspect a
+sample. The browser calculates rates from Linux byte counters sampled about
+once per second. It keeps samples in memory while the widget is expanded
+and the tab is visible. A pause, interface change or counter reset starts a
+new trace. The graph needs a few seconds to draw its first line.
+
+The five rows show vnStat volumes. Their update time refers to vnStat
+collection, independent of the live graph. The widget refreshes volumes at
+the dashboard interval with a minimum of 30 seconds.
 The bottom-bar download arrow is green and the upload arrow is blue, with extra
 spacing between the two traffic values. Threshold colors on the values retain
 their normal meaning.

@@ -45,6 +45,9 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 node tests/editor-races.mjs
 node tests/filters.mjs
 node tests/dashboard-status.mjs
+node tests/polling.mjs
+/usr/bin/php8.3 tests/dashboard_live.php
+/usr/bin/php8.3 tests/report_availability.php
 ```
 
 The individual list above covers the initial audit; the shared validator also
@@ -89,6 +92,7 @@ integration.
 | Verified shutdown hooks and retained backups | `test_shutdown_hook.py`, `test_storage_paths.py`: host layout variants, idempotence, validation/publication failures, corrupt/interrupted backups, matching previous generation, reset/removal |
 | Retained unavailable selections | `inventory-options.php`: saved targets missing, discovery failure versus empty results, encoding and successful discovery |
 | Safe report text and generated image names | `report_escaping.php`: service/interface/text markup, entities, UTF-8, trusted filter spans, image paths and dashboard protocol |
+| Live dashboard | `dashboard_live.php` checks isolated counters. `dashboard-status.mjs` renders all host branches and checks rates, resets and threshold priority. `polling.mjs` checks selection changes, visibility, incomplete snapshots and recovery. `report_availability.php` covers temporary selection and custom limits. |
 | Editor errors and unsaved changes | `editor-races.mjs`: plain-text backend errors, switch/Cancel/leave protection, edits during saves and original request-race regressions |
 | Diagnostic-only check and safe custom example | `test_notifier.py` diagnostic group, `outcomes-ui.mjs`: no real actions, no sourced custom code, unchanged markers/outcomes, explicit real-action controls |
 | Recorded action outcomes and explicit retries | `test_notifier.py` outcomes group, `test_outcomes.php`, `outcomes-ui.mjs`: failed-component retry, stale state/config/script rejection, interrupted attempts, ledger write faults, safe status text and fixed rule tokens |

@@ -50,5 +50,8 @@ foreach (['text', 'images', 'both'] as $format) {
         $results[$format][$mode] = ['available' => null, 'response' => $callable()];
         $results[$format][$mode]['available'] = $dvm_report_data_available;
     }
+    $dvm_report_data_available = true;
+    $results[$format]['widget'] = dvm_widget_report('lo');
+    $results[$format]['widget']['available'] = $dvm_report_data_available;
 }
 echo json_encode($results, JSON_THROW_ON_ERROR);

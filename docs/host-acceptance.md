@@ -70,6 +70,14 @@ Do not force a downgrade or remove the plugin to bypass that result.
 - [ ] Enable the service on the intended interface and confirm collection starts.
 - [ ] Check the overview, footer, and dashboard against native vnStat output.
   Allow time for a new database to acquire period records.
+- [ ] Hard-refresh the Dashboard. Check the cyan and purple traces against
+  receive and transmit traffic, including idle time. Inspect points by mouse
+  and keyboard. Check the narrow layout, both theme families and reduced motion.
+- [ ] Switch interfaces and check the totals and threshold indicator against
+  the overview. Confirm the footer stays on the primary interface and a reload
+  restores it in the widget. Check dragging, collapsing and restoring the tile.
+- [ ] Confirm live requests stop while collapsed, hidden or away from the page.
+  Resume and check for one polling loop and no spike across the pause.
 - [ ] Expand **Detailed Reports** and its individual periods. Confirm text,
   image, and dual outputs. Missing image-library support is a host capability
   result; it must not be reported as a fully passing image test.

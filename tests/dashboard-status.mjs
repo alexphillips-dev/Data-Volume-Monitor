@@ -1,28 +1,45 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
+import {renderDashboard} from './fixtures/dashboard.mjs';
 
-const source = fs.readFileSync(new URL('../source/usr/local/emhttp/plugins/dvm/DVMfooter.page', import.meta.url), 'utf8');
-const blocks = [...source.matchAll(/if\(data\.success\.response\.includes\("red-text"\)\)[\s\S]*?(?=\n        })/g)].map(match => match[0]);
-assert.equal(blocks.length, 2, 'Exercise both host dashboard branches');
-let failures = 0;
-for (const [index, block] of blocks.entries()) {
-    for (const [name, response, expected] of [
-        ['unknown plus valid green', 'dvm-threshold-error green-text', 'Threshold status unavailable'],
-        ['unknown alone', 'dvm-threshold-error', 'Threshold status unavailable'],
-        ['confirmed exceeded plus unknown', 'red-text dvm-threshold-error', 'Monitored - Limits Exceeded'],
-        ['confirmed normal', 'green-text', 'Monitored - Limits Not Exceeded'],
-        ['no thresholds', 'plain volume data', 'Monitored - No Limits']
-    ]) {
-        try {
-            const attributes = {};
-            const $ = () => ({attr(key, value) { attributes[key] = value; }});
-            new Function('$', 'data', block)($, {success: {response}});
-            assert.equal(attributes.title, expected);
-            if (expected === 'Threshold status unavailable') assert.match(attributes.class, /fa-exclamation-triangle/);
-            console.log(`PASS dashboard ${index}: ${name}`);
-        } catch (error) {
-            failures++; console.error(`FAIL dashboard ${index}: ${name}: ${error.message}`);
-        }
-    }
+const context = {window:{}};
+vm.runInNewContext(fs.readFileSync('source/usr/local/emhttp/plugins/dvm/js/dvm-dashboard.js', 'utf8'), context);
+const {threshold, measure} = context.window.DVMDashboard;
+for (const [response, expected] of [
+    ['dvm-threshold-error green-text', 'Threshold status unavailable'],
+    ['dvm-threshold-error', 'Threshold status unavailable'],
+    ['red-text dvm-threshold-error', 'Monitored - Limits Exceeded'],
+    ['green-text', 'Monitored - Limits Not Exceeded'],
+    ['plain volume data', 'Monitored - No Limits']
+]) {
+    const [classes, title] = threshold(response);
+    assert.equal(title, expected);
+    if (expected === 'Threshold status unavailable') assert.match(classes, /fa-exclamation-triangle/);
 }
-if (failures) process.exitCode = 1;
+console.log('PASS dashboard threshold precedence');
+
+for (const [version, theme] of [['6.11.5','gray'], ['7.1.5','white'], ['7.2.0','black'], ['7.2.1','azure']]) {
+    const html = renderDashboard(version, theme);
+    assert.equal(html.match(/id="tblDVMDash"/g)?.length, 1);
+    assert.equal(html.match(/class="dvm-value"/g)?.length, 10);
+    assert.match(html, /DVMDashboard.mount.*30000/);
+    assert.match(html, /eth0 \/ Last Day/);
+    assert.match(html, ['white','azure'].includes(theme) ? /dvm-light/ : /dvm-dark/);
+    assert.match(html, version.startsWith('6.') ? /toggleView\('dvm_view'/ : /tile-header-right-controls/);
+    for (const asset of ['dvm-dashboard.js', 'dvm-dashboard.css']) {
+        assert.match(html, new RegExp(asset + '\\?v=[a-f0-9]{64}'));
+    }
+    console.log('PASS dashboard markup', version, theme);
+}
+
+const first = {iface:'eth0', index:'2', ms:1000, rx:'18446744073709551000', tx:'123'};
+const next = {...first, ms:2250, rx:'18446744073709551005', tx:'1250123'};
+assert.equal(measure(first, next).rx, 4);
+assert.equal(measure(first, next).tx, 1000000);
+assert.equal(measure(first, {...first, ms:2000}).rx, 0);
+assert.equal(measure(null, first), null);
+for (const change of [{iface:'eth1'}, {index:'3'}, {ms:1000}, {ms:500}, {ms:6500}, {rx:'0'}, {tx:'0'}]) {
+    assert.equal(measure(first, {...next,...change}), null);
+}
+console.log('PASS live rates, idle, counter precision, reset, gaps and interface replacement');

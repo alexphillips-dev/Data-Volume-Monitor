@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.10.01">
+<!ENTITY version   "2026.12.20.01">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.10.01-x86_64-1">
-<!ENTITY plgMD5    "1113baf7d1370a41eea8be6cb86bfb34">
+<!ENTITY plgNAME   "dvm-2026.12.20.01-x86_64-1">
+<!ENTITY plgMD5    "948b338d51257b5df8ffff48f098b240">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,10 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.20.01
+- Follow download and upload speeds on a rolling 60-second Dashboard graph. Inspect samples by pointer or keyboard. Live sampling pauses when the widget is collapsed or the tab is hidden.
+- Compare five vnStat periods in a responsive layout with light and dark themes. Temporarily switch interfaces without changing the primary interface, footer or alerts.
+- Hard-refresh the Dashboard after updating. Allow a few seconds for the first live readings.
 ###2026.12.10.01
 - Show vnStat collection times and distinguish missing traffic from measured zero. Pause threshold transitions and retries for stale samples or missing current-period records.
 - Evaluate workload rules together and show deferred Docker and VM recovery in Service Check and Automation Outcomes.
