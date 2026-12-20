@@ -155,10 +155,16 @@ channel switch must still be recorded in the
 
 ## First-time setup
 
-1. Select the physical interface you want to monitor as **Primary Network
+Use the tabs at the top of **DVM Settings**. Switching tabs keeps edits in
+place. The browser remembers the selected tab for the current session.
+**Service** saves separately. **Interfaces & Display**, **Allowance** and
+**Automation** share an Apply button. **Primary Limits** and **Secondary
+Limits** share another. Apply each group before leaving the page.
+
+1. In **Interfaces & Display**, select the physical interface to monitor as **Primary Network
    Interface**. The shipped default is `eth0`; choose the interface appropriate
-   for your server.
-2. Choose whether to persist the database across reboot before starting the
+   for your server and click **Apply**.
+2. In **Service**, choose whether to persist the database across reboot before starting the
    service. Persistence defaults to enabled; its control is disabled while the
    service is running.
 3. Set **Start DVM service** to **Yes** and apply. New installations start with
@@ -229,7 +235,7 @@ temporary, are cleared during service lifecycle operations, and do not provide
 permanent once-only delivery across restarts. Failed actions are reported but
 are not automatically retried on every repeated check.
 
-The service controls show the latest recorded outcome for each rule, including
+**Diagnostics** shows the latest recorded outcome for each rule, including
 the attempt time and Docker, VM, custom-function, and notification results.
 Records are temporary and kept under `/var/run/dvm/outcomes/`; they contain
 bounded status messages rather than custom-script output. An interrupted attempt
@@ -242,7 +248,7 @@ components. Changed settings, changed threshold state, successful or
 incomplete attempts, and unavailable measurements cannot be retried from an old
 record. A retry is a real workload operation and requires confirmation.
 
-**Service Check** previews workload operations and identifies blocking rules
+Under **Diagnostics**, **Service Check** previews workload operations and identifies blocking rules
 without executing actions, sourcing the user
 actions script, sending notifications, or changing transition/outcome state. It
 is also available while the service is stopped. **Test Configured Actions** is
@@ -352,7 +358,7 @@ These exports contain traffic data. JSON also includes the interface name.
 
 ### Monthly allowance
 
-In **DVM Settings**, enter a whole amount in GB, TB, GiB or TiB, choose download,
+Under **DVM Settings** > **Allowance**, enter a whole amount in GB, TB, GiB or TiB, choose download,
 upload or both and set a monthly reset day. Zero disables the allowance.
 The reset uses the last day in shorter months and leaves vnStat's month rotation
 unchanged. Only the primary interface counts. Local traffic and collection gaps

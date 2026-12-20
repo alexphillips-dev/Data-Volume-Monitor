@@ -33,6 +33,14 @@ const cases={
     'outcome labels and reasons remain literal text'(){const h=harness();h.record.interface='<img src=x onerror=bad>';h.render(h.record);assert.ok(h.nodes.some(n=>n.value===h.record.interface));assert.ok(h.nodes.some(n=>n.value.includes('exit status 1')));},
     'only a confirmed fresh failed rule can run the fixed retry command'(){const h=harness();h.render(h.record);h.context.confirmResult=false;h.retry().handlers.click();assert.equal(h.opened.length,0);h.context.confirmResult=true;h.retry().handlers.click();assert.equal(h.opened[0][0],'/usr/local/emhttp/plugins/dvm/scripts/retry_action secondary-1');},
     'stale or unconfirmed action outcomes cannot be retried'(){const h=harness();h.render(h.record);h.polling.onState({phase:'stale',lastSuccess:1});h.retry().handlers.click();assert.equal(h.opened.length,0);assert.equal(h.retry().props.disabled,true);h.record.status='running';h.render(h.record);assert.equal(h.retry().props.disabled,true);assert.ok(h.nodes.some(n=>n.value.includes('completion unconfirmed')));},
+    'retry stays disabled during refresh even with an earlier fresh result'(){
+        const h=harness();h.render(h.record);
+        h.polling.onState({phase:'fresh',pending:true});
+        assert.equal(h.retry().props.disabled,true);
+        h.retry().handlers.click();assert.equal(h.opened.length,0);
+        h.polling.onState({phase:'fresh',pending:false});
+        assert.equal(h.retry().props.disabled,false);
+    },
     'malformed rule tokens never become shell arguments'(){for(const token of ['secondary-1;id','secondary-10','primary-h-rx\n','primary-h-rx\r','primary-h-rx\u2028','primary-h-rx\u2029','secondary-1 extra']){const h=harness();h.record.rule=token;h.render(h.record);h.retry().handlers.click();assert.equal(h.opened.length,0);}},
     'testing configured actions needs explicit confirmation'(){const h=harness();h.context.confirmResult=false;h.api.testActions();assert.equal(h.opened.length,0);h.context.confirmResult=true;h.api.testActions();assert.equal(h.opened[0][0],'/usr/local/emhttp/plugins/dvm/scripts/test_actions');},
     'the native settings page exposes separate diagnostic and action controls'(){const page=fs.readFileSync(new URL('DVMcontrol.page',root),'utf8');assert.match(page,/id="TESTACTIONS"[^>]+value="Test Configured Actions"/);assert.match(page,/Service Check only diagnoses/);assert.match(page,/id="dvm_outcomes_body"/);assert.match(page,/dvm-outcomes\.js/);}

@@ -50,6 +50,13 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 
 ?>
 
+<link rel="stylesheet" href="/plugins/dvm/css/dvm-settings.css?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/css/dvm-settings.css');?>">
+<div id="dvm-control">
+<div class="dvm-settings-header">
+    <div class="dvm-settings-tabs" role="tablist" aria-label="DVM settings" hidden></div>
+    <span class="dvm-settings-help"><a href="https://github.com/alexphillips-dev/Data-Volume-Monitor/issues" target="_blank" title="Data Volume Monitor Support"><i class="fa fa-medkit"></i> <u>Support</u></a> / <a href="https://humdi.net/vnstat/" target="_blank" title="DVM User Manual"><i class="fa fa-file-text-o"></i> <u>User Manual</u></a></span>
+</div>
+
 <?if ($double_primary):?>
 <div style="border: 3px solid red;padding: 5px;color: red;">
     You have configured at least one secondary interface threshold to monitor your configured primary network interface.<br>
@@ -65,8 +72,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 </div>
 <?endif;?>
 
-<span style="float:right;margin-right:10px"><a href="https://github.com/alexphillips-dev/Data-Volume-Monitor/issues" target="_blank" title="Data Volume Monitor Support"><i class="fa fa-medkit"></i> <u>Support</u></a> / <a href="https://humdi.net/vnstat/" target="_blank" title="DVM User Manual"><i class="fa fa-file-text-o"></i> <u>User Manual</u></a></span>
-
+<div id="dvm-panel-service" data-dvm-tab="Service">
 <div>
     <span class="left"><i class="icon fa fa-power-off"></i> Service Settings</span>
 </div>
@@ -158,16 +164,14 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </blockquote>
 
 </form>
-
-<div>
-    <span class="left"><i class="icon fa fa-cogs"></i> Runtime Settings</span>
 </div>
-
-<br>
 
 <form markdown="0" id="dvm-display" name="dvm_display" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
     <input type="hidden" id="command2" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/write_config" />
+
+    <div id="dvm-panel-display" data-dvm-tab="Interfaces &amp; Display">
+    <div><span class="left"><i class="icon fa fa-desktop"></i> Interfaces and Display</span></div><br>
 
     <dl>
         <dt><strong>Primary Network Interface:</strong></dt>
@@ -227,7 +231,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 
     <blockquote class="inline_help">
         <p>This setting controls if network interfaces that are in the database, but no longer exist on the system, should be shown on this page.</p>
-        <p>You can purge any removed network interfaces and their recorded data volume information from the database using the <strong>'Purge Database'</strong> button at the bottom of this page.</p>
+        <p><strong>Purge Database</strong> previews absent interfaces before you confirm removal of their traffic history.</p>
     </blockquote>
 
     <dl>
@@ -318,6 +322,10 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     <blockquote class="inline_help">
         <p>This setting controls how the miniature data volume metrics are displayed for the primary network interface (as configured above) in the dashboard and footer.</p>
     </blockquote>
+    </div>
+
+    <div id="dvm-panel-allowance" data-dvm-tab="Allowance">
+    <div><span class="left"><i class="icon fa fa-pie-chart"></i> Monthly Data Allowance</span></div><br>
 
     <dl>
         <dt><strong>Monthly allowance</strong></dt>
@@ -353,6 +361,11 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
             <p>Independent of threshold actions. Warnings pause when daily records are missing or stale.</p>
         </dd>
     </dl>
+    </div>
+
+    <div id="dvm-panel-automation" data-dvm-tab="Automation">
+    <div><span class="left"><i class="icon fa fa-cogs"></i> Notifications and User Actions</span></div><br>
+
     <dl>
         <dt><strong>Workload recovery</strong></dt>
         <dd>
@@ -389,7 +402,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </dl>
 
     <blockquote class="inline_help">
-        <p>This setting will enable and execute user actions (below Docker/VM settings or configured inside <strong>dvm-user-actions.sh</strong>) once a certain data volume threshold has been exceeded on the primary network interface.</p>
+        <p>Run the actions configured under Primary Limits, Secondary Limits or in <strong>dvm-user-actions.sh</strong> when a threshold is exceeded.</p>
     </blockquote>
 
     <dl>
@@ -417,7 +430,7 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     </dl>
 
     <blockquote class="inline_help">
-        <p>This setting will enable and execute user actions (below Docker/VM settings or configured inside <strong>dvm-user-actions.sh</strong>) once the data limit is normal again (reset) on the primary network interface (enough time has passed).</p>
+        <p>Run the recovery actions configured under Primary Limits, Secondary Limits or in <strong>dvm-user-actions.sh</strong> when usage returns to normal.</p>
     </blockquote>
 
     <dl>
@@ -436,15 +449,17 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 
     <blockquote class="inline_help">
         <p>This setting controls how often the custom alarms script (contents of <strong>dvm-custom-alarms.sh</strong>) is executed by the crontab.</p>
-        <p>This script is for advanced users and operates independently from the notifications, data thresholds and user actions configured below.</p>
-        <p><strong>In most cases you will <u>not</u> need to enable this setting, it has nothing to do with the notifications and user actions configured below.</strong></p>
+        <p>This script is for advanced users and operates independently from the notifications, data thresholds and user actions in DVM.</p>
+        <p><strong>In most cases you will <u>not</u> need to enable this setting, it has nothing to do with the notifications and user actions in DVM.</strong></p>
     </blockquote>
+    </div>
 
+    <p class="dvm-save-scope">Apply saves Interfaces &amp; Display, Allowance and Automation together.</p>
     <dl>
         <dt>
             <span>
                 <input type="submit" name="#default" value="Default">
-                <input id="CLEANDB" type="button" value="Purge Database">
+                <input data-dvm-for="dvm-panel-display" id="CLEANDB" type="button" value="Purge Database">
             </span>
         </dt>
         <dd>
@@ -454,25 +469,13 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
             </span>
         </dd>
     </dl>
-
-    <blockquote class="inline_help">
-    <p><strong>Purge Database</strong> previews the absent interfaces whose traffic history can be removed.</p>
-    </blockquote>
 </form>
-
-<br><hr><br>
-
-<style>
-#dvm-alarms .dvm-limit-status { margin-left:0.6em; font-weight:600; }
-.dvm-primary-threshold-scroll { max-width:100%; overflow-x:auto; }
-#dvm-primary-thresholds { min-width:1100px; }
-#dvm-primary-thresholds td { white-space:nowrap; }
-</style>
 
 <form markdown="0" id="dvm-alarms" name="dvm_alarms" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
     <input type="hidden" id="command3" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/write_config" />
 
+    <div id="dvm-panel-primary" data-dvm-tab="Primary Limits">
     <div>
     <span class="left"><i class="icon fa fa-bullhorn"></i> Primary Interface Thresholds and User Actions </span>
     </div><br>
@@ -629,13 +632,14 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
         <p>Disconnecting and reconnecting a VM is equivalent to unplugging and replugging its network cable; it does not change the VM configuration.</p>
         <p>For additional commands or advanced scripting, edit <strong>dvm-user-actions.sh</strong> using the DVM configuration editor.</p>
     </blockquote>
-    <br>
+    </div>
 
+    <div id="dvm-panel-secondary" data-dvm-tab="Secondary Limits">
     <div>
     <span class="left"><i class="icon fa fa-bullhorn"></i> Secondary Interface Thresholds and User Actions </span>
     </div><br>
 
-    <div>
+    <div class="dvm-secondary-threshold-scroll" role="region" aria-label="Secondary interface thresholds" tabindex="0">
     <table class="tablesorter">
     <thead><tr><th><strong>Network Interface</strong></th><th><strong>Traffic Direction</strong></th><th><strong>Timespan</strong></th><th><strong>Volume Threshold</strong></th><th><strong>Unit</strong></th><th><strong>Stop Docker</strong></th><th><strong>Start Docker</strong></th><th><strong>Disconnect VM</strong></th><th><strong>Reconnect VM</strong></th></tr></thead>
     <tbody>
@@ -714,13 +718,13 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
     <p><strong>Please <u>do not</u> use your primary network interface in this section, as any settings made in this section will have no effect on your primary network interface.</strong></p>
     <p>Multiple secondary rules can monitor the same interface, direction, and period. The report gives priority to exceeded rules, then to unavailable rules. Recovery for a Docker container or VM is deferred while another rule blocks it.</p>
     </blockquote>
+    </div>
 
+    <p class="dvm-save-scope">Apply saves Primary Limits and Secondary Limits together. Enable notifications and actions under Automation.</p>
     <dl>
         <dt>
             <span>
                 <input type="submit" name="#default" value="Default">
-                <input id="MANUALCHECK" type="button" value="Service Check">
-                <input id="TESTACTIONS" type="button" value="Test Configured Actions">
             </span>
         </dt>
         <dd>
@@ -732,14 +736,21 @@ $double_primary = in_array($dvm_config_primary,$custom_iface_array);
 
 </form>
 
+<div id="dvm-panel-diagnostics" data-dvm-tab="Diagnostics">
+<div><span class="left"><i class="icon fa fa-stethoscope"></i> Service and Action Checks</span></div><br>
 <p>Service Check only diagnoses the current configuration and thresholds. Test Configured Actions can run real workloads, custom functions, and notifications using saved settings.</p>
+<input id="MANUALCHECK" type="button" value="Service Check">
+<input id="TESTACTIONS" type="button" value="Test Configured Actions">
 <h3>Configured action outcomes</h3>
-<p>Action results refresh every 30 seconds. Retry checks the current rules and runs eligible failed or deferred components.</p>
+<p>Action results refresh every 30 seconds while this tab is visible. Retry checks the current rules and runs eligible failed or deferred components.</p>
 <p id="dvm_outcomes_status" role="status" aria-live="polite"></p>
 <div style="overflow-x:auto">
 <table class="tablesorter"><thead><tr><th>Rule</th><th>Interface</th><th>Threshold state</th><th>Result</th><th>Last attempt</th><th>Actions</th></tr></thead><tbody id="dvm_outcomes_body"></tbody></table>
 </div>
 <input id="REFRESHOUTCOMES" type="button" value="Refresh action status">
+</div>
+</div>
+<script src="/plugins/dvm/js/dvm-settings.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-settings.js');?>"></script>
 <script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-poll.js');?>"></script>
 <script src="/plugins/dvm/js/dvm-outcomes.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-outcomes.js');?>"></script>
 <script type="text/javascript">
@@ -845,7 +856,8 @@ $(function() {
     $('#RESTART').click(Restart);
     $('#MANUALCHECK').click(ManualCheck);
     $('#CLEANDB').click(CleanDB);
-    var actionOutcomes = DVMOutcomes.create($('#dvm_outcomes_body'), $('#dvm_outcomes_status'));
+    var actionOutcomes = DVMOutcomes.create($('#dvm_outcomes_body'), $('#dvm_outcomes_status'),
+        document.getElementById('dvm-panel-diagnostics'));
     $('#TESTACTIONS').click(actionOutcomes.testActions);
     $('#REFRESHOUTCOMES').click(actionOutcomes.refresh);
 
@@ -862,6 +874,8 @@ $(function() {
 
     checkRUNNING();
     checkLIMITS();
+    if (window.DVMSettings) DVMSettings.mount(document.getElementById('dvm-control'), actionOutcomes.sync);
+    else actionOutcomes.sync();
 
 });
 </script>

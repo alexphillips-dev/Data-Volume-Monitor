@@ -6,14 +6,14 @@ function autov($path) { global $fixture; return $path . '?v=' . filemtime($fixtu
 $failures = 0;
 try {
     foreach (['DVMfooter.page' => ['dvm-poll.js'], 'DVMsettings.page' => ['dvm-poll.js'],
-              'DVMcontrol.page' => ['dvm-poll.js', 'dvm-outcomes.js']] as $page => $assets) {
+              'DVMcontrol.page' => ['dvm-poll.js', 'dvm-outcomes.js', 'dvm-settings.js', 'dvm-settings.css']] as $page => $assets) {
         $source = file_get_contents(__DIR__ . '/../source/usr/local/emhttp/plugins/dvm/' . $page);
         foreach ($assets as $asset) {
             $lines = array_values(array_filter(explode("\n", $source), function ($line) use ($asset) {
-                return strpos($line, '<script src=') !== false && strpos($line, $asset) !== false;
+                return strpos($line, 'hash_file(') !== false && strpos($line, $asset) !== false;
             }));
             if (count($lines) !== 1) { throw new RuntimeException('Expected one asset tag'); }
-            $tag = str_replace('/usr/local/emhttp/plugins/dvm/js/' . $asset, str_replace('\\', '/', $fixture), $lines[0]);
+            $tag = str_replace('/usr/local/emhttp/plugins/dvm/' . (substr($asset, -4) === '.css' ? 'css/' : 'js/') . $asset, str_replace('\\', '/', $fixture), $lines[0]);
             $rendered = [];
             foreach (['first bytes', 'changed bytes'] as $bytes) {
                 file_put_contents($fixture, $bytes);

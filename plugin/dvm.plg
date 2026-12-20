@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.20.03">
+<!ENTITY version   "2026.12.20.04">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.20.03-x86_64-1">
-<!ENTITY plgMD5    "2b6300d8bf5d31d95f277b5052d44937">
+<!ENTITY plgNAME   "dvm-2026.12.20.04-x86_64-1">
+<!ENTITY plgMD5    "ef2def6cfaf4b62ce842b92ab8cc10e5">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,9 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.20.04
+- Organize DVM Settings into seven tabs with keyboard and touch navigation. Switching tabs keeps unsaved edits in place. The existing Apply groups are labelled and the selected tab is remembered for the browser session.
+- Find Service Check, Test Configured Actions and the latest action outcomes under Diagnostics. Automatic status refreshes pause while Diagnostics is hidden.
 ###2026.12.20.03
 - Load detailed reports only when an interface period is opened. Keep the overview and the last usable detail visible if a detail refresh fails.
 - On upgrade, Docker and VM recovery now requires a verified change by the same rule in this boot. Check Automation Outcomes for skipped targets. Review Workload recovery in DVM Settings if you need legacy start actions or a different recovery target.

@@ -108,6 +108,15 @@ Do not force a downgrade or remove the plugin to bypass that result.
 
 ## Diagnostics, editor, and automation
 
+- [ ] Switch through all seven DVM Settings tabs by keyboard and touch. Confirm the
+  selected tab survives reload, hidden controls stay out of the focus order and
+  wide threshold tables scroll within the page. Edit across shared tabs and use
+  Apply. Compare all three groups against runtime and flash settings after reload.
+  Confirm invalid allowance input opens the right tab.
+- [ ] Verify action status refreshes only while Diagnostics is visible. Navigate
+  away during a request and return. Check that Retry stays disabled until a fresh
+  response arrives and that switching tabs never starts a workload operation.
+
 - [ ] On disposable workloads only, confirm that verified recovery leaves a
   previously stopped container and a previously down link alone. Check a replaced
   container, restarted VM, changed configuration and two blocking rules. Retry

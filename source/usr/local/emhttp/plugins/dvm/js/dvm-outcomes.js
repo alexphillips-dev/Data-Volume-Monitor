@@ -1,7 +1,26 @@
 /* Copyright 2026 alexphillips-dev. Licensed under GPL-2.0. */
 (function (root) {
     'use strict';
-    function create(body, status) {
+    if (root.DVMOutcomes) return;
+    function create(body, status, panel) {
+        if (root.DVMOutcomes.dispose) root.DVMOutcomes.dispose();
+        var disposed = false, observer;
+        function visible() {
+            return !disposed && (!panel || (panel.isConnected && !document.hidden && panel.getClientRects().length > 0));
+        }
+        function sync() {
+            if (panel && !panel.isConnected) { dispose(); return; }
+            if (visible()) { poll.start(); return; }
+            poll.stop(true);
+            fresh = false;
+            buttons.forEach(function (item) { item.button.prop('disabled', true); });
+        }
+        function dispose() {
+            disposed = true;
+            poll.stop(true);
+            if (observer) observer.disconnect();
+            document.removeEventListener('visibilitychange', sync);
+        }
         var fresh = false, buttons = [];
         function validRule(rule) {
             return typeof rule === 'string' && /^(?:primary-[hdmy]-(?:rx|tx)|secondary-[1-6])$/.test(rule) && rule.indexOf('\n') < 0;
@@ -31,7 +50,7 @@
                 row.append(root.$('<td>').text((record.updated_at || 'Unknown time') + ' (attempt ' + record.attempts + ')'));
                 var retry = root.$('<button>').attr('type', 'button').text('Retry failed actions').prop('disabled', true);
                 retry.on('click', function () {
-                    if (!fresh || !allowed(record)) return;
+                    if (!visible() || !fresh || !allowed(record)) return;
                     if (!root.confirm('Retry the failed actions for ' + record.rule + '? Real workloads, custom functions, and notifications may run. Completed actions will not be repeated.')) return;
                     fresh = false;
                     buttons.forEach(function (item) { item.button.prop('disabled', true); });
@@ -43,7 +62,7 @@
             });
         }
         var poll = root.DVMPoll.create({
-            key:'dvmOutcomes', interval:30000,
+            key:'dvmOutcomes', interval:30000, isActive:visible,
             requests:[{key:'outcomes', url:'/plugins/dvm/include/dvm_outcomes.php', validate:function (data) {
                 return data && data.success === true && Array.isArray(data.outcomes) && data.outcomes.every(function (record) {
                     return record && typeof record.rule === 'string' && typeof record.status === 'string';
@@ -51,13 +70,21 @@
             }}],
             render:render,
             onState:function (state) {
-                fresh = state.phase === 'fresh';
+                fresh = !state.pending && state.phase === 'fresh';
                 root.DVMPoll.annotate(body, status, state);
                 buttons.forEach(function (item) { item.button.prop('disabled', !fresh || !allowed(item.record)); });
             }
         });
-        poll.start();
-        return {refresh:refresh, testActions:function () {
+        if (panel) {
+            // Unraid can hide the entire settings page via its own top-level tabs.
+            if (root.ResizeObserver) {
+                observer = new ResizeObserver(sync);
+                observer.observe(panel);
+            }
+            document.addEventListener('visibilitychange', sync);
+            root.DVMOutcomes.dispose = dispose;
+        } else poll.start();
+        return {sync:sync, refresh:refresh, testActions:function () {
             if (!root.confirm('Test configured actions now? Real workloads, custom functions, and notifications may run for saved threshold settings. Repeated transitions are not forced.')) return;
             root.openBox('/usr/local/emhttp/plugins/dvm/scripts/test_actions', 'Test Configured Actions', 600, 600, false);
         }};
