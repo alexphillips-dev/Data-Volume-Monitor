@@ -29,7 +29,17 @@ foreach (['-2', '0', '0.5', '1e3', '', 'hello', '1;touch', '18446744073709551616
     check(dvm_threshold_evaluate('eth0', 'h', $limit, 'KB', 'rx', $runner), 'error', "invalid $limit");
 }
 check(dvm_threshold_evaluate('eth0', 'h', '-1', 'KB', 'rx', $runner), 'disabled', 'disabled');
+check(dvm_threshold_evaluate('eth0', 'h', '16777216', 'TB', 'rx', $runner), 'error', 'overflow blocked even if runner accepts it');
 check($calls, 0, 'invalid/disabled never query');
+foreach ([['RXLIMITH','16777216','TB',false], ['CUSTOM4LIMIT','16','EiB',false],
+          ['TXLIMITD',' 00015 ','EB',true], ['CUSTOM2LIMIT',' -1 ','GiB',true]] as [$field,$amount,$unit,$expected]) {
+    $save = true;
+    $_POST = ['#command'=>'sync', $field=>$amount, str_replace('LIMIT','UNIT',$field)=>$unit];
+    include __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_validate_limits.php';
+    check($save, $expected, 'host save guard '.$field);
+    check(isset($_POST['#command']), $expected, 'host command guard '.$field);
+    if ($expected) check($_POST[$field], (string)(int)$amount, 'canonical saved threshold');
+}
 check(dvm_threshold_evaluate('eth0', 'h', '1', 'KB', 'rx', $runner), 'exceeded', 'valid exceeded');
 check($calls, 1, 'one backend query');
 foreach (['B', 'KB', 'MB', 'GB', 'TB', 'KiB', 'MiB', 'GiB', 'TiB'] as $unit) {

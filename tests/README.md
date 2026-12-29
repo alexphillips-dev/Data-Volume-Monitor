@@ -123,6 +123,19 @@ and documentation bytes, executable hashes, runtime libraries, x86_64 loader,
 and glibc ceiling. Package guard regressions reject stale/corrupt backend
 provenance and missing license files, even with recalculated archive checksums.
 
+## Combined maintenance regressions
+
+- `test_vnstat_binary.py` interrupts a rollback transaction, checks retained backup bytes,
+  tests orphaned companions and verifies alert limits against vnStat in all display modes.
+- `test_lifecycle.py` and `service-controls.mjs` cover stopped service synchronization,
+  Restart, Default, and both reset confirmation paths without running a reset.
+- `test_notifier.py` and `test_outcomes.php` exercise interface switches, ineligible
+  rules, repeated crossings, failed or deferred recovery, and changed ownership.
+- `editor_save.php` and `editor-races.mjs` verify conflicts, service locks and revision updates.
+- `inventory-options.php`, `test_threshold.php` and `threshold-status.mjs` cover unit retention,
+  form validation and the Unraid pre-save guard. Analytics and polling tests check
+  export intervals and dashboard disposal. `test_validation.py` rejects incomplete installers.
+
 ## Limits
 
 Fixtures do not establish acceptance on a live Unraid host. Native web UI

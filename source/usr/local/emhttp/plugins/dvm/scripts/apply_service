@@ -1,0 +1,4 @@
+#!/bin/bash
+# Copyright 2026 alexphillips-dev. Licensed under GPL-2.0.
+set -o pipefail
+/etc/rc.d/rc.vnstat apply_service 2>&1 | logger -t "dvm-gui"

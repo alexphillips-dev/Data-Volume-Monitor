@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.28.02">
+<!ENTITY version   "2026.12.29.01">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.28.02-x86_64-1">
-<!ENTITY plgMD5    "28c759af113255bc0d2792d62e908fd4">
+<!ENTITY plgNAME   "dvm-2026.12.29.01-x86_64-1">
+<!ENTITY plgMD5    "60ad30ebb965d54bac4368bc99ed0ce4">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,14 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.29.01
+- Protect traffic history by refusing backups with pending SQLite journals and pausing restores when orphaned database files remain. Preserve those files for recovery.
+- Keep alarms separate when the primary interface changes. Preserve verified Docker and VM changes through failed or deferred recovery and repeated crossings. Ignore disabled and ineligible secondary rules when checking workload conflicts.
+- Synchronize service settings while stopped, respect the saved state on Restart and Default, and require confirmation before either reset.
+- Prevent stale editor saves and coordinate saves with service operations. Refresh open Settings pages after updating and copy any unsaved drafts first.
+- Preserve threshold units and check unit-specific limits before saving. Review manually configured lowercase kB rules before updating. DVM now recognizes kB as 1000 bytes, while KB and KiB use 1024.
+- Correct Last Hour Analytics totals and exports between five-minute saves. Remove obsolete dashboard keyboard and graph handlers on remount.
+- Require the backend installation command and destination during package validation.
 ###2026.12.28.02
 - Fix Last 5 Minutes showing dashes halfway through each interval on the Dashboard, traffic overview and five-minute footer. During rollover, keep the preceding interval visible while vnStat saves new data, for up to 80 seconds with the default settings.
 ###2026.12.28.01

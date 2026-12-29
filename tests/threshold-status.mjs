@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 
-const page = fs.readFileSync(new URL('../source/usr/local/emhttp/plugins/dvm/DVMcontrol.page', import.meta.url), 'utf8');
+const page = execFileSync('php',[fileURLToPath(new URL('settings-tabs.php',import.meta.url)),'running'],{encoding:'utf8'});
 const code = page.match(/function checkLIMITS\(\)\{[\s\S]*?(?=function Restart\()/)[0];
 const inputs = [];
 for (const period of ['H', 'D', 'M', 'Y']) {
@@ -11,6 +12,8 @@ for (const period of ['H', 'D', 'M', 'Y']) {
 for (let index = 1; index <= 6; index++) inputs.push({id: `CUSTOM${index}LIMIT`});
 for (const input of inputs) {
     input.value = '-1';
+    input.unit = 'B';
+    input.setCustomValidity = message => { input.error = message; };
     input.attributes = {'aria-describedby': 'existing-help'};
     input.statuses = [];
 }
@@ -34,7 +37,10 @@ function $(node) {
         attr(key, value) { if (value === undefined) return node.attributes[key]; node.attributes[key] = value; return this; }
     };
 }
-const context = vm.createContext({$});
+const document = {getElementById(id) {
+    return {value:inputs.find(input=>input.id.replace('LIMIT','UNIT')===id).unit};
+}};
+const context = vm.createContext({$,document});
 vm.runInContext(code, context);
 for (const [value, label, color] of [
     ['-1', 'Disabled', 'red-text'],
@@ -62,6 +68,20 @@ for (const [value, label, color] of [
         assert.equal(input.attributes['aria-describedby'], `existing-help ${input.id}-status`);
         assert.ok(status.visible);
         assert.equal(input.value, value, `${input.id}: edited value changed`);
+    }
+}
+for (const [power, units] of [['B'],['KB','KiB','kB'],['MB','MiB'],['GB','GiB'],['TB','TiB'],['PB','PiB'],['EB','EiB']].entries()) {
+    for (const unit of units) {
+        const max = ((1n << 64n)-1n) / (unit==='kB' ? 1000n : 1024n**BigInt(power));
+        for (const value of [max+1n,max]) {
+            for (const input of inputs) {input.unit=unit;input.value=String(value);}
+            context.checkLIMITS();
+            for (const input of inputs) {
+                assert.equal(input.statuses[0].value,value===max?'Enabled':'Invalid',input.id+' '+unit);
+                if (value===max) assert.equal(input.error,'');
+                else assert.ok(input.error.includes(String(max)));
+            }
+        }
     }
 }
 console.log('PASS all eight primary and six secondary limits retain live status colors, boundaries, and accessible descriptions');

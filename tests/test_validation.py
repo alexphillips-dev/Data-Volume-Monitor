@@ -88,6 +88,19 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'release metadata'):
             self.package()
 
+    def test_backend_must_be_installed_once_at_expected_destination(self):
+        path = self.root / 'plugin/dvm.plg'
+        original = path.read_text()
+        start = original.index('<FILE Name="&plgPATH;/vnstat-')
+        block = original[start:original.index('</FILE>', start) + 7]
+        for name, replacement in [('missing', ''), ('duplicate', block * 2),
+                                  ('command', block.replace('Run="upgradepkg --install-new"', '')),
+                                  ('destination', block.replace('&plgPATH;/', '&plgPATH;/wrong-'))]:
+            with self.subTest(name=name):
+                path.write_text(original.replace(block, replacement))
+                with self.assertRaisesRegex(ValueError, 'backend'):
+                    self.package()
+
     def test_matching_package_passes(self):
         self.package()
 

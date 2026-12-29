@@ -85,8 +85,68 @@ php() { return 0; }
         self.assertNotIn('UNEXPECTED_WRITE', result.stdout)
         self.assertNotIn('UNEXPECTED_START', result.stdout)
 
+    def test_service_apply_uses_final_saved_state(self):
+        for setting, action, sequence in [('enable', '', ['sync','start']),
+                                          ('enable', 'restart', ['Restarting the DVM service...','stop','sync','start']),
+                                          ('disable', '', ['stop','sync']),
+                                          ('disable','restart',['stop','sync'])]:
+            with self.subTest(setting=setting, action=action):
+                stub = """
+vnstat_stop() { echo stop; }
+vnstat_start() { echo start; }
+write_config() { echo sync; return "$status"; }
+"""
+                for status in (0, 1):
+                    result = self.run_shell(self.functions() + stub +
+                                            f'SERVICE={setting}\nstatus={status}\napply_service {action}\n')
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), [v for v in sequence if not status or v != 'start'])
+
+    def test_disabled_apply_syncs_runtime_hook_and_purge_schedule(self):
+        root = Path(self.temp.name)
+        runtime = root / 'runtime'
+        flash = root / 'flash'
+        scripts = root / 'scripts'
+        for directory in (runtime, flash, scripts):
+            directory.mkdir()
+        for action in ('install_shutdown_hook', 'remove_shutdown_hook'):
+            path = scripts / action
+            path.write_text('#!/bin/bash\necho ' + action + '\n', newline='\n')
+            path.chmod(0o755)
+        config = flash / 'dvm.cfg'
+        cron = root / 'dvm-purge.cron'
+        script = self.functions().replace('/tmp/dvm*notified', str(root)+'/dvm*notified')
+        script = script.replace('/etc/vnstat', str(runtime)).replace(
+            '/boot/config/plugins/dynamix', str(root)).replace('/var/run/dvm', str(root))
+        script += f"""
+DOCROOT="{root}"
+PLGPATH="{flash}"
+CONFIG="{config}"
+CONFIGFILE="{runtime}/vnstat.conf"
+source "$CONFIG"
+load_paths() {{ :; }}
+vnstat_stop() {{ echo stopped; }}
+vnstat_start() {{ echo unexpected; }}
+restore_db() {{ :; }}
+update_cron() {{ echo scheduled; }}
+sleep() {{ :; }}
+chown() {{ :; }}
+chmod() {{ :; }}
+apply_service
+"""
+        for backup, hook in [('enable','install_shutdown_hook'), ('disable','remove_shutdown_hook')]:
+            cron.touch()
+            config.write_text(f'SERVICE=disable\nBACKUPDB={backup}\nCRONINT=disable\n', newline='\n')
+            result = self.run_shell(script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(hook, result.stdout)
+            self.assertIn('scheduled', result.stdout)
+            self.assertNotIn('unexpected', result.stdout)
+            self.assertFalse(cron.exists())
+            self.assertEqual(config.read_bytes(), (runtime / 'dvm.cfg').read_bytes())
+
     def test_wrappers_preserve_failure(self):
-        for name in ("start", "stop", "restart", "write_config"):
+        for name in ("start", "stop", "restart", "write_config", "apply_service"):
             with self.subTest(name=name):
                 text = (ROOT / "source/usr/local/emhttp/plugins/dvm/scripts" / name).read_text()
                 result = self.run_shell(self.mocks + self.replace_service(text))

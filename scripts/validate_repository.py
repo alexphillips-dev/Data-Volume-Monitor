@@ -87,6 +87,7 @@ def check_package(root, expected_channel=None):
     if _release.manifest_channel(text) != channel:
         raise ValueError(f'Manifest channel does not match expected {channel} channel')
     plugin_archive = None
+    backend_archive = None
     for entry in manifest.findall("FILE"):
         url = entry.findtext("URL")
         if url is None:
@@ -101,7 +102,15 @@ def check_package(root, expected_channel=None):
         if hashlib.md5(data).hexdigest() != entry.findtext("MD5"):
             raise ValueError(f"Manifest checksum mismatch: {relative}")
         if relative.startswith('packages/vnstat-'):
+            if backend_archive is not None or relative != 'packages/' + path.name:
+                raise ValueError('Expected exactly one backend archive')
+            backend_archive = path
             check_backend_package(root, path, data)
+        if relative.startswith(("packages/vnstat-", "archive/")):
+            kind = 'backend' if relative.startswith('packages/') else 'plugin'
+            if (entry.get('Name') != '/boot/config/plugins/dvm/' + path.name or
+                    entry.get('Run') != 'upgradepkg --install-new' or entry.get('Method') is not None):
+                raise ValueError(f'Invalid {kind} installation destination or command')
         if relative.startswith("archive/"):
             if plugin_archive is not None or not re.fullmatch(rf"dvm-{re.escape(version)}-x86_64-[0-9]+\.txz", path.name):
                 raise ValueError("Plugin package identity does not match its version")
@@ -111,6 +120,8 @@ def check_package(root, expected_channel=None):
                 sidecar = path.with_suffix(".txz." + suffix).read_text().strip()
                 if sidecar != f"{digest}  {path.name}":
                     raise ValueError(f"Invalid {suffix} sidecar")
+    if backend_archive is None:
+        raise ValueError('Manifest has no backend archive')
     if plugin_archive is None:
         raise ValueError("Manifest has no plugin archive")
     source = root / "source"

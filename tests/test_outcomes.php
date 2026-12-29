@@ -38,6 +38,15 @@ try {
     try { dvm_outcome_clear(); } catch (RuntimeException $error) { $refused = true; }
     outcome_check($refused && file_get_contents($path) === $before, 'Active automation prevents cleanup');
     fclose($heldLock);
+    $proof = $root.'/outcomes/primary-h-rx';
+    foreach (['docker', 'vm'] as $suffix) file_put_contents($proof.'.'.$suffix, 'proof');
+    $pending = ['pending', 'pending', 'disabled', 'disabled'];
+    dvm_outcome_record('begin', 'primary-h-rx', $digest, 'normal', 'eth0', $pending);
+    dvm_outcome_record('finish', 'primary-h-rx', $digest, 'normal', 'eth0', ['deferred', 1, 'disabled', 'disabled']);
+    dvm_outcome_record('begin', 'primary-h-rx', $digest, 'exceeded', 'eth0', $pending);
+    outcome_check(is_file($proof.'.docker') && is_file($proof.'.vm'), 'Deferred and failed proof must survive another crossing');
+    dvm_outcome_record('begin', 'primary-h-rx', str_repeat('b', 64), 'exceeded', 'eth0', $pending);
+    outcome_check(!file_exists($proof.'.docker') && !file_exists($proof.'.vm'), 'Changed configuration must retire old proof');
     file_put_contents($root . '/outcomes/unrelated.json', 'preserve');
     dvm_outcome_clear();
     outcome_check(!file_exists($path), 'Cleanup removes owned rule records');

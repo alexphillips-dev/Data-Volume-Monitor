@@ -51,13 +51,26 @@ function harness(restored = '') {
     return {resume:()=>context.dvmOpenEditor(panel),events,fields, handlers, props, texts, requests, messages, editor, context,
         choose(path) { fields.editfile = path; handlers['editfile.change'](); },
         save() { handlers['btnSubmit.click'](); },
-        resolve(index, value) { requests[index].resolve(value); requests[index].settle?.(); },
+        resolve(index, value) { if (typeof value === 'string') value={contents:value,revision:'a'.repeat(64)};
+            if (value?.success) value.revision='b'.repeat(64);
+            requests[index].resolve(value); requests[index].settle?.(); },
         reject(index, error = 'fixture read failed') { requests[index].reject?.({responseJSON: {error}}); requests[index].settle?.(); },
         wouldWarnOnLeave() {let prevented=false;events.beforeunload?.({preventDefault(){prevented=true;},returnValue:null});return prevented;}
     };
 }
 
 const cases = {
+    'saves use the loaded revision and advance only after success'() {
+        const h=harness();h.resolve(0,'old');h.editor.setValue('new');h.save();
+        const revision=i=>h.requests[i].data.find(p=>p.name==='revision').value;
+        assert.equal(revision(1),'a'.repeat(64));
+        h.resolve(1,{success:true,saved:'/etc/vnstat/vnstat.conf'});
+        h.editor.setValue('draft');h.save();
+        assert.equal(revision(2),'b'.repeat(64));
+        h.reject(2,'Changed on disk');
+        assert.equal(h.editor.getValue(),'draft');
+        assert.equal(h.wouldWarnOnLeave(),true);
+    },
     'a browser-restored path cannot skip the initial load or enable Save'() {
         const h=harness('/etc/vnstat/dvm-user-actions.sh');
         assert.equal(h.requests.length,1);

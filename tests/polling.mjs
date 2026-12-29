@@ -120,13 +120,15 @@ const cases={
     },
     'dashboard keeps complete snapshots, isolates selections and suspends sampling'() {
         const h = harness(fs.readFileSync(new URL('js/dvm-dashboard.js',root),'utf8'), null);
+        const listeners = new Set();
         const handlers = {}, nodes = {}, values = Array.from({length:10}, () => ({}));
         let expanded = true;
         function node(name) {
             return nodes[name] ??= {
                 dataset:{}, append(){}, value:'eth0', isConnected:true, classList:{toggle(){}},
                 getClientRects:()=>name === '.dvm-volumes' && !expanded ? [] : [1],
-                addEventListener(event,fn) {handlers[event]=fn;}, removeEventListener(){},
+                addEventListener(event,fn) {handlers[event]=fn;listeners.add(fn);},
+                removeEventListener(event,fn) {listeners.delete(fn);},
                 setAttribute(key,value){this[key]=value;}, getAttribute(key){return this[key];},
                 removeAttribute(key){delete this[key];}, querySelector:node,
                 querySelectorAll(sel) {return sel === '.dvm-value' ? values : [];},
@@ -182,6 +184,8 @@ const cases={
         assert.equal(h.requests.length,11);
         h.leave();
         assert.ok(h.requests[9].aborted && h.requests[10].aborted);
+        h.context.DVMDashboard.dispose();
+        assert.equal(listeners.size,0,'all graph and control listeners released');
         assert.equal(h.scheduled.size,0);
     },
     'collapsed details make no requests and overview keeps its last complete sample'() {

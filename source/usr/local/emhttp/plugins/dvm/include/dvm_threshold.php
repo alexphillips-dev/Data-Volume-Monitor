@@ -44,26 +44,48 @@ function dvm_threshold_decode($json, $iface, $time, $mode, $policy = null, $now 
     return $limit['exceeded'] ? 'exceeded' : 'normal';
 }
 
-function dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode, $runner = null)
+// vnStat 2.14 matches IEC and JEDEC spellings before SI in its alert parser.
+// Exact decimal strings keep the full unsigned range in PHP and JavaScript.
+function dvm_threshold_maxima()
 {
-    if ((!is_string($limit) && !is_int($limit)) || !is_string($iface) || !is_string($time) || !is_string($unit) || !is_string($mode)) {
-        return 'error';
+    return ['B'=>'18446744073709551615',
+        'KB'=>'18014398509481983', 'MB'=>'17592186044415', 'GB'=>'17179869183',
+        'TB'=>'16777215', 'PB'=>'16383', 'EB'=>'15',
+        'KiB'=>'18014398509481983', 'MiB'=>'17592186044415', 'GiB'=>'17179869183',
+        'TiB'=>'16777215', 'PiB'=>'16383', 'EiB'=>'15', 'kB'=>'18446744073709551'];
+}
+
+function dvm_threshold_unit_options($selected)
+{
+    $units = dvm_threshold_maxima();
+    $html = isset($units[$selected]) ? '' : '<option value="" selected>Choose unit</option>';
+    foreach (array_keys($units) as $unit) {
+        $html .= mk_option($selected, $unit, $unit === 'kB' ? 'kB (1000 B)' : $unit);
     }
+    return $html;
+}
+
+function dvm_threshold_limit($limit, $unit)
+{
+    if ((!is_string($limit) && !is_int($limit)) || !is_string($unit)) return null;
     $limit = trim((string)$limit);
-    if ($limit === '-1') {
-        return 'disabled';
-    }
-    if (!preg_match('/^[0-9]+$/D', $limit)) {
-        return 'error';
-    }
+    if ($limit === '-1') return $limit;
+    $max = dvm_threshold_maxima()[$unit] ?? null;
+    if (!$max || !preg_match('/^[0-9]+$/D', $limit)) return null;
     // Canonical decimal avoids vnStat interpreting a leading zero as octal.
     $limit = ltrim($limit, '0');
-    if ($limit === '' || strlen($limit) > 20 || (strlen($limit) === 20 && strcmp($limit, '18446744073709551615') > 0)) {
-        return 'error';
-    }
-    if ($iface === '' || $iface === 'noiface' || strlen($iface) > 15 || preg_match('/[\x00-\x20\/]/', $iface) ||
-        !in_array($time, ['h', 'd', 'm', 'y'], true) || !in_array($mode, ['rx', 'tx'], true) ||
-        !in_array($unit, ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'], true)) {
+    if ($limit === '' || strlen($limit) > strlen($max) ||
+        (strlen($limit) === strlen($max) && strcmp($limit, $max) > 0)) return null;
+    return $limit;
+}
+
+function dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode, $runner = null)
+{
+    if (!is_string($iface) || !is_string($time) || !is_string($mode)) return 'error';
+    $limit = dvm_threshold_limit($limit, $unit);
+    if ($limit === '-1') return 'disabled';
+    if ($limit === null || $iface === '' || $iface === 'noiface' || strlen($iface) > 15 || preg_match('/[\x00-\x20\/]/', $iface) ||
+        !in_array($time, ['h', 'd', 'm', 'y'], true) || !in_array($mode, ['rx', 'tx'], true)) {
         return 'error';
     }
     // vnStat emits a native structured alert. Exit 0 is requested for both

@@ -29,6 +29,7 @@ require_once '/usr/local/emhttp/plugins/dvm/include/dvm_config.php';
 require_once '/usr/local/emhttp/plugins/dvm/include/dvm_release.php';
 
 require_once '/usr/local/emhttp/plugins/dvm/include/dvm_inventory.php';
+require_once '/usr/local/emhttp/plugins/dvm/include/dvm_threshold.php';
 $dvm_interface_inventory = dvm_inventory_query("find /sys/class/net/ -maxdepth 1 -type l -printf '%f\n' 2>/dev/null");
 $dvm_docker_inventory = dvm_inventory_query("docker ps --format '{{.Names}}' --all 2>/dev/null");
 $dvm_vm_inventory = dvm_inventory_query("virsh list --name --all 2>/dev/null");
@@ -83,7 +84,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 <form markdown="0" id="dvm-settings" name="dvm_settings" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
-    <input type="hidden" id="command" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/write_config" />
+    <input type="hidden" id="command" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/apply_service" />
 
     <dl>
         <dt>DVM Version / Channel:</dt>
@@ -475,6 +476,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 <form markdown="0" id="dvm-alarms" name="dvm_alarms" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
+    <input type="hidden" name="#include" value="plugins/dvm/include/dvm_validate_limits.php">
     <input type="hidden" id="command3" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/write_config" />
 
     <div id="dvm-panel-primary" data-dvm-tab="Primary Limits">
@@ -493,11 +495,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Hour</td>
     <td><input type="text" class="narrow dvmlimit" id="RXLIMITH" aria-label="Last Hour IN-bound volume threshold" name="RXLIMITH" maxlength="40" value="<?=$dvm_config_hlimit_rx;?>"></td>
     <td><select id="RXUNITH" aria-label="Last Hour IN-bound unit" name="RXUNITH" class="narrow" size="1">
-            <?=mk_option($dvm_config_hunit_rx, "B", "B");?>
-            <?=mk_option($dvm_config_hunit_rx, "KB", "KB");?>
-            <?=mk_option($dvm_config_hunit_rx, "MB", "MB");?>
-            <?=mk_option($dvm_config_hunit_rx, "GB", "GB");?>
-            <?=mk_option($dvm_config_hunit_rx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_hunit_rx);?>
             </select></td>
     <td><select id="RXDOCKERHSTOP" aria-label="Last Hour IN-bound stop Docker" name="RXDOCKERHSTOP" size="1"><?=dvm_inventory_options($dvm_config_hdocker_rx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="RXDOCKERHSTART" aria-label="Last Hour IN-bound start Docker" name="RXDOCKERHSTART" size="1"><?=dvm_inventory_options($dvm_config_hdocker_rx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -510,11 +508,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Hour</td>
     <td><input type="text" class="narrow dvmlimit" id="TXLIMITH" aria-label="Last Hour OUT-bound volume threshold" name="TXLIMITH" maxlength="40" value="<?=$dvm_config_hlimit_tx;?>"></td>
     <td><select id="TXUNITH" aria-label="Last Hour OUT-bound unit" name="TXUNITH" class="narrow" size="1">
-            <?=mk_option($dvm_config_hunit_tx, "B", "B");?>
-            <?=mk_option($dvm_config_hunit_tx, "KB", "KB");?>
-            <?=mk_option($dvm_config_hunit_tx, "MB", "MB");?>
-            <?=mk_option($dvm_config_hunit_tx, "GB", "GB");?>
-            <?=mk_option($dvm_config_hunit_tx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_hunit_tx);?>
             </select></td>
     <td><select id="TXDOCKERHSTOP" aria-label="Last Hour OUT-bound stop Docker" name="TXDOCKERHSTOP" size="1"><?=dvm_inventory_options($dvm_config_hdocker_tx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="TXDOCKERHSTART" aria-label="Last Hour OUT-bound start Docker" name="TXDOCKERHSTART" size="1"><?=dvm_inventory_options($dvm_config_hdocker_tx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -527,11 +521,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Day</td>
     <td><input type="text" class="narrow dvmlimit" id="RXLIMITD" aria-label="Last Day IN-bound volume threshold" name="RXLIMITD" maxlength="40" value="<?=$dvm_config_dlimit_rx;?>"></td>
     <td><select id="RXUNITD" aria-label="Last Day IN-bound unit" name="RXUNITD" class="narrow" size="1">
-            <?=mk_option($dvm_config_dunit_rx, "B", "B");?>
-            <?=mk_option($dvm_config_dunit_rx, "KB", "KB");?>
-            <?=mk_option($dvm_config_dunit_rx, "MB", "MB");?>
-            <?=mk_option($dvm_config_dunit_rx, "GB", "GB");?>
-            <?=mk_option($dvm_config_dunit_rx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_dunit_rx);?>
             </select></td>
     <td><select id="RXDOCKERDSTOP" aria-label="Last Day IN-bound stop Docker" name="RXDOCKERDSTOP" size="1"><?=dvm_inventory_options($dvm_config_ddocker_rx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="RXDOCKERDSTART" aria-label="Last Day IN-bound start Docker" name="RXDOCKERDSTART" size="1"><?=dvm_inventory_options($dvm_config_ddocker_rx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -544,11 +534,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Day</td>
     <td><input type="text" class="narrow dvmlimit" id="TXLIMITD" aria-label="Last Day OUT-bound volume threshold" name="TXLIMITD" maxlength="40" value="<?=$dvm_config_dlimit_tx;?>"></td>
     <td><select id="TXUNITD" aria-label="Last Day OUT-bound unit" name="TXUNITD" class="narrow" size="1">
-            <?=mk_option($dvm_config_dunit_tx, "B", "B");?>
-            <?=mk_option($dvm_config_dunit_tx, "KB", "KB");?>
-            <?=mk_option($dvm_config_dunit_tx, "MB", "MB");?>
-            <?=mk_option($dvm_config_dunit_tx, "GB", "GB");?>
-            <?=mk_option($dvm_config_dunit_tx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_dunit_tx);?>
             </select></td>
     <td><select id="TXDOCKERDSTOP" aria-label="Last Day OUT-bound stop Docker" name="TXDOCKERDSTOP" size="1"><?=dvm_inventory_options($dvm_config_ddocker_tx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="TXDOCKERDSTART" aria-label="Last Day OUT-bound start Docker" name="TXDOCKERDSTART" size="1"><?=dvm_inventory_options($dvm_config_ddocker_tx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -561,11 +547,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Month</td>
     <td><input type="text" class="narrow dvmlimit" id="RXLIMITM" aria-label="Last Month IN-bound volume threshold" name="RXLIMITM" maxlength="40" value="<?=$dvm_config_mlimit_rx;?>"></td>
     <td><select id="RXUNITM" aria-label="Last Month IN-bound unit" name="RXUNITM" class="narrow" size="1">
-            <?=mk_option($dvm_config_munit_rx, "B", "B");?>
-            <?=mk_option($dvm_config_munit_rx, "KB", "KB");?>
-            <?=mk_option($dvm_config_munit_rx, "MB", "MB");?>
-            <?=mk_option($dvm_config_munit_rx, "GB", "GB");?>
-            <?=mk_option($dvm_config_munit_rx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_munit_rx);?>
             </select></td>
     <td><select id="RXDOCKERMSTOP" aria-label="Last Month IN-bound stop Docker" name="RXDOCKERMSTOP" size="1"><?=dvm_inventory_options($dvm_config_mdocker_rx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="RXDOCKERMSTART" aria-label="Last Month IN-bound start Docker" name="RXDOCKERMSTART" size="1"><?=dvm_inventory_options($dvm_config_mdocker_rx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -578,11 +560,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Month</td>
     <td><input type="text" class="narrow dvmlimit" id="TXLIMITM" aria-label="Last Month OUT-bound volume threshold" name="TXLIMITM" maxlength="40" value="<?=$dvm_config_mlimit_tx;?>"></td>
     <td><select id="TXUNITM" aria-label="Last Month OUT-bound unit" name="TXUNITM" class="narrow" size="1">
-            <?=mk_option($dvm_config_munit_tx, "B", "B");?>
-            <?=mk_option($dvm_config_munit_tx, "KB", "KB");?>
-            <?=mk_option($dvm_config_munit_tx, "MB", "MB");?>
-            <?=mk_option($dvm_config_munit_tx, "GB", "GB");?>
-            <?=mk_option($dvm_config_munit_tx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_munit_tx);?>
             </select></td>
     <td><select id="TXDOCKERMSTOP" aria-label="Last Month OUT-bound stop Docker" name="TXDOCKERMSTOP" size="1"><?=dvm_inventory_options($dvm_config_mdocker_tx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="TXDOCKERMSTART" aria-label="Last Month OUT-bound start Docker" name="TXDOCKERMSTART" size="1"><?=dvm_inventory_options($dvm_config_mdocker_tx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -595,11 +573,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Year</td>
     <td><input type="text" class="narrow dvmlimit" id="RXLIMITY" aria-label="Last Year IN-bound volume threshold" name="RXLIMITY" maxlength="40" value="<?=$dvm_config_ylimit_rx;?>"></td>
     <td><select id="RXUNITY" aria-label="Last Year IN-bound unit" name="RXUNITY" class="narrow" size="1">
-            <?=mk_option($dvm_config_yunit_rx, "B", "B");?>
-            <?=mk_option($dvm_config_yunit_rx, "KB", "KB");?>
-            <?=mk_option($dvm_config_yunit_rx, "MB", "MB");?>
-            <?=mk_option($dvm_config_yunit_rx, "GB", "GB");?>
-            <?=mk_option($dvm_config_yunit_rx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_yunit_rx);?>
             </select></td>
     <td><select id="RXDOCKERYSTOP" aria-label="Last Year IN-bound stop Docker" name="RXDOCKERYSTOP" size="1"><?=dvm_inventory_options($dvm_config_ydocker_rx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="RXDOCKERYSTART" aria-label="Last Year IN-bound start Docker" name="RXDOCKERYSTART" size="1"><?=dvm_inventory_options($dvm_config_ydocker_rx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -612,11 +586,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td>Last Year</td>
     <td><input type="text" class="narrow dvmlimit" id="TXLIMITY" aria-label="Last Year OUT-bound volume threshold" name="TXLIMITY" maxlength="40" value="<?=$dvm_config_ylimit_tx;?>"></td>
     <td><select id="TXUNITY" aria-label="Last Year OUT-bound unit" name="TXUNITY" class="narrow" size="1">
-            <?=mk_option($dvm_config_yunit_tx, "B", "B");?>
-            <?=mk_option($dvm_config_yunit_tx, "KB", "KB");?>
-            <?=mk_option($dvm_config_yunit_tx, "MB", "MB");?>
-            <?=mk_option($dvm_config_yunit_tx, "GB", "GB");?>
-            <?=mk_option($dvm_config_yunit_tx, "TB", "TB");?>
+            <?=dvm_threshold_unit_options($dvm_config_yunit_tx);?>
             </select></td>
     <td><select id="TXDOCKERYSTOP" aria-label="Last Year OUT-bound stop Docker" name="TXDOCKERYSTOP" size="1"><?=dvm_inventory_options($dvm_config_ydocker_tx_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="TXDOCKERYSTART" aria-label="Last Year OUT-bound start Docker" name="TXDOCKERYSTART" size="1"><?=dvm_inventory_options($dvm_config_ydocker_tx_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
@@ -650,7 +620,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM1MODE" name="CUSTOM1MODE" size="1"><?=mk_option($dvm_config_custom1_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom1_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM1TIME" name="CUSTOM1TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom1_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom1_time, "d", "Last Day");?><?=mk_option($dvm_config_custom1_time, "m", "Last Month");?><?=mk_option($dvm_config_custom1_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM1LIMIT" name="CUSTOM1LIMIT" value="<?=$dvm_config_custom1_limit;?>"></input></td>
-    <td><select id="CUSTOM1UNIT" name="CUSTOM1UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom1_unit, "B", "B");?><?=mk_option($dvm_config_custom1_unit, "KB", "KB");?><?=mk_option($dvm_config_custom1_unit, "MB", "MB");?><?=mk_option($dvm_config_custom1_unit, "GB", "GB");?><?=mk_option($dvm_config_custom1_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM1UNIT" name="CUSTOM1UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom1_unit);?></select></td>
     <td><select id="CUSTOM1STOP" name="CUSTOM1STOP" size="1"><?=dvm_inventory_options($dvm_config_custom1_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM1START" name="CUSTOM1START" size="1"><?=dvm_inventory_options($dvm_config_custom1_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM1VMSTOP" name="CUSTOM1VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom1_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -661,7 +631,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM2MODE" name="CUSTOM2MODE" size="1"><?=mk_option($dvm_config_custom2_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom2_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM2TIME" name="CUSTOM2TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom2_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom2_time, "d", "Last Day");?><?=mk_option($dvm_config_custom2_time, "m", "Last Month");?><?=mk_option($dvm_config_custom2_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM2LIMIT" name="CUSTOM2LIMIT" value="<?=$dvm_config_custom2_limit;?>"></input></td>
-    <td><select id="CUSTOM2UNIT" name="CUSTOM2UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom2_unit, "B", "B");?><?=mk_option($dvm_config_custom2_unit, "KB", "KB");?><?=mk_option($dvm_config_custom2_unit, "MB", "MB");?><?=mk_option($dvm_config_custom2_unit, "GB", "GB");?><?=mk_option($dvm_config_custom2_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM2UNIT" name="CUSTOM2UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom2_unit);?></select></td>
     <td><select id="CUSTOM2STOP" name="CUSTOM2STOP" size="1"><?=dvm_inventory_options($dvm_config_custom2_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM2START" name="CUSTOM2START" size="1"><?=dvm_inventory_options($dvm_config_custom2_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM2VMSTOP" name="CUSTOM2VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom2_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -672,7 +642,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM3MODE" name="CUSTOM3MODE" size="1"><?=mk_option($dvm_config_custom3_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom3_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM3TIME" name="CUSTOM3TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom3_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom3_time, "d", "Last Day");?><?=mk_option($dvm_config_custom3_time, "m", "Last Month");?><?=mk_option($dvm_config_custom3_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM3LIMIT" name="CUSTOM3LIMIT" value="<?=$dvm_config_custom3_limit;?>"></input></td>
-    <td><select id="CUSTOM3UNIT" name="CUSTOM3UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom3_unit, "B", "B");?><?=mk_option($dvm_config_custom3_unit, "KB", "KB");?><?=mk_option($dvm_config_custom3_unit, "MB", "MB");?><?=mk_option($dvm_config_custom3_unit, "GB", "GB");?><?=mk_option($dvm_config_custom3_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM3UNIT" name="CUSTOM3UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom3_unit);?></select></td>
     <td><select id="CUSTOM3STOP" name="CUSTOM3STOP" size="1"><?=dvm_inventory_options($dvm_config_custom3_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM3START" name="CUSTOM3START" size="1"><?=dvm_inventory_options($dvm_config_custom3_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM3VMSTOP" name="CUSTOM3VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom3_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -683,7 +653,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM4MODE" name="CUSTOM4MODE" size="1"><?=mk_option($dvm_config_custom4_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom4_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM4TIME" name="CUSTOM4TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom4_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom4_time, "d", "Last Day");?><?=mk_option($dvm_config_custom4_time, "m", "Last Month");?><?=mk_option($dvm_config_custom4_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM4LIMIT" name="CUSTOM4LIMIT" value="<?=$dvm_config_custom4_limit;?>"></input></td>
-    <td><select id="CUSTOM4UNIT" name="CUSTOM4UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom4_unit, "B", "B");?><?=mk_option($dvm_config_custom4_unit, "KB", "KB");?><?=mk_option($dvm_config_custom4_unit, "MB", "MB");?><?=mk_option($dvm_config_custom4_unit, "GB", "GB");?><?=mk_option($dvm_config_custom4_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM4UNIT" name="CUSTOM4UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom4_unit);?></select></td>
     <td><select id="CUSTOM4STOP" name="CUSTOM4STOP" size="1"><?=dvm_inventory_options($dvm_config_custom4_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM4START" name="CUSTOM4START" size="1"><?=dvm_inventory_options($dvm_config_custom4_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM4VMSTOP" name="CUSTOM4VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom4_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -694,7 +664,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM5MODE" name="CUSTOM5MODE" size="1"><?=mk_option($dvm_config_custom5_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom5_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM5TIME" name="CUSTOM5TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom5_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom5_time, "d", "Last Day");?><?=mk_option($dvm_config_custom5_time, "m", "Last Month");?><?=mk_option($dvm_config_custom5_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM5LIMIT" name="CUSTOM5LIMIT" value="<?=$dvm_config_custom5_limit;?>"></input></td>
-    <td><select id="CUSTOM5UNIT" name="CUSTOM5UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom5_unit, "B", "B");?><?=mk_option($dvm_config_custom5_unit, "KB", "KB");?><?=mk_option($dvm_config_custom5_unit, "MB", "MB");?><?=mk_option($dvm_config_custom5_unit, "GB", "GB");?><?=mk_option($dvm_config_custom5_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM5UNIT" name="CUSTOM5UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom5_unit);?></select></td>
     <td><select id="CUSTOM5STOP" name="CUSTOM5STOP" size="1"><?=dvm_inventory_options($dvm_config_custom5_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM5START" name="CUSTOM5START" size="1"><?=dvm_inventory_options($dvm_config_custom5_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM5VMSTOP" name="CUSTOM5VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom5_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -705,7 +675,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <td><select id="CUSTOM6MODE" name="CUSTOM6MODE" size="1"><?=mk_option($dvm_config_custom6_mode, "rx", "IN-bound");?><?=mk_option($dvm_config_custom6_mode, "tx", "OUT-bound");?></select></td>
     <td><select id="CUSTOM6TIME" name="CUSTOM6TIME" size="1" class="narrow"><?=mk_option($dvm_config_custom6_time, "h", "Last Hour");?><?=mk_option($dvm_config_custom6_time, "d", "Last Day");?><?=mk_option($dvm_config_custom6_time, "m", "Last Month");?><?=mk_option($dvm_config_custom6_time, "y", "Last Year");?></select></td>
     <td><input type="text" class="narrow dvmlimit2" id="CUSTOM6LIMIT" name="CUSTOM6LIMIT" value="<?=$dvm_config_custom6_limit;?>"></input></td>
-    <td><select id="CUSTOM6UNIT" name="CUSTOM6UNIT" class="narrow" size="1"><?=mk_option($dvm_config_custom6_unit, "B", "B");?><?=mk_option($dvm_config_custom6_unit, "KB", "KB");?><?=mk_option($dvm_config_custom6_unit, "MB", "MB");?><?=mk_option($dvm_config_custom6_unit, "GB", "GB");?><?=mk_option($dvm_config_custom6_unit, "TB", "TB");?></select></td>
+    <td><select id="CUSTOM6UNIT" name="CUSTOM6UNIT" class="narrow" size="1"><?=dvm_threshold_unit_options($dvm_config_custom6_unit);?></select></td>
     <td><select id="CUSTOM6STOP" name="CUSTOM6STOP" size="1"><?=dvm_inventory_options($dvm_config_custom6_stop, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM6START" name="CUSTOM6START" size="1"><?=dvm_inventory_options($dvm_config_custom6_start, $dvm_docker_inventory, 'disable', 'None', '');?></select></td>
     <td><select id="CUSTOM6VMSTOP" name="CUSTOM6VMSTOP" size="1"><?=dvm_inventory_options($dvm_config_custom6_vmstop, $dvm_vm_inventory, 'disable', 'None', '');?></select></td>
@@ -726,7 +696,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
     <dl>
         <dt>
             <span>
-                <input type="submit" name="#default" value="Default">
+                <input type="submit" name="#default" formnovalidate value="Default">
             </span>
         </dt>
         <dd>
@@ -769,13 +739,9 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 <script src="/plugins/dvm/js/dvm-health.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-health.js');?>"></script>
 <script type="text/javascript">
 function checkRUNNING(){
-   if ($('#SERVICE').val() === 'enable')
-        $('#command').val('/usr/local/emhttp/plugins/dvm/scripts/start');
-    else
-        $('#command').val('/usr/local/emhttp/plugins/dvm/scripts/stop');
     if ("<?=$dvm_config_running;?>" == 1){
         $('.dvm-run').prop('disabled', true);
-        $('#RESTART').prop('disabled', false);
+        $('#RESTART').prop('disabled', $('#SERVICE').val() !== 'enable');
         $('#CLEANDB').prop('disabled', false);
         $('#TESTACTIONS').prop('disabled', false);
     }else{
@@ -786,6 +752,7 @@ function checkRUNNING(){
     }
 }
 function checkLIMITS(){
+    var maxima = <?=json_encode(dvm_threshold_maxima())?>;
     $('.dvmlimit, .dvmlimit2').each(function() {
         var input = $(this), statusId = this.id+'-status';
         var status = input.siblings('.dvm-limit-status');
@@ -798,9 +765,14 @@ function checkLIMITS(){
         // without converting large decimal values to imprecise JS numbers.
         var value = input.val().replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '');
         var digits = value.replace(/^0+/, '');
-        var enabled = /^[0-9]+$/.test(value) && digits.length > 0 &&
-            (digits.length < 20 || (digits.length === 20 && digits <= '18446744073709551615'));
-        var label = value === '-1' ? 'Disabled' : (enabled ? 'Enabled' : 'Invalid');
+        var unit = document.getElementById(this.id.replace('LIMIT','UNIT')).value;
+        var max = maxima[unit];
+        var enabled = max && /^[0-9]+$/.test(value) && digits.length > 0 &&
+            (digits.length < max.length || (digits.length === max.length && digits <= max));
+        var disabled = max && value === '-1';
+        this.setCustomValidity(!max ? 'Choose a supported threshold unit.' : enabled || disabled ? '' :
+            'Enter -1 to disable or a whole number from 1 to ' + max + ' ' + unit + '.');
+        var label = disabled ? 'Disabled' : (enabled ? 'Enabled' : 'Invalid');
         if (status.text() !== label) status.text(label);
         status.toggleClass('red-text', !enabled).toggleClass('green-text', enabled).show();
         var descriptions = (input.attr('aria-describedby') || '').split(/\s+/).filter(function(id) {
@@ -811,16 +783,26 @@ function checkLIMITS(){
     });
 }
 function Restart(){
-    $('#command').val('/usr/local/emhttp/plugins/dvm/scripts/restart');
-    $('#dvm-settings').submit();
+    if ($('#SERVICE').val() !== 'enable') return;
+    var command = $('#command'), original = command.val();
+    command.val('/usr/local/emhttp/plugins/dvm/scripts/restart');
+    try { $('#dvm-settings').submit(); }
+    finally { command.val(original); }
 }
-function ResetConfig(){
-    $('#command').val('');
-    openBox('/usr/local/emhttp/plugins/dvm/scripts/resetconf', 'DVM Reset Config', 600, 600, true);
-}
-function ResetAll(){
-    $('#command').val('');
-    openBox('/usr/local/emhttp/plugins/dvm/scripts/resetall', 'DVM Reset All', 600, 600, true);
+function confirmReset(all){
+    var title = all ? 'DVM Reset All' : 'DVM Reset Config';
+    var message = all ? 'Delete all DVM settings, scripts, traffic history and both database backups?' :
+        'Reset DVM settings and scripts to defaults? Traffic history will be kept.';
+    function proceed(confirmed) {
+        if (confirmed === true) {
+            openBox('/usr/local/emhttp/plugins/dvm/scripts/' + (all ? 'resetall' : 'resetconf'), title, 600, 600, true);
+        }
+    }
+    if (typeof swal === 'function') {
+        swal({title:title, text:message, type:'warning', showCancelButton:true}, proceed);
+    } else if (typeof window.confirm === 'function') {
+        proceed(window.confirm(message));
+    }
 }
 function CleanDB(){
     const button = $('#CLEANDB');
@@ -860,13 +842,6 @@ $(function() {
         }
     });
 
-    $('#btnApply').click(function(){
-        $('#dvm-settings').submit();
-    });
-    $('#btnApply3').click(function(){
-        $('#dvm-alarms').submit();
-    });
-
     $('#RESTART').click(Restart);
     $('#MANUALCHECK').click(ManualCheck);
     $('#CLEANDB').click(CleanDB);
@@ -875,16 +850,12 @@ $(function() {
     $('#TESTACTIONS').click(actionOutcomes.testActions);
     $('#REFRESHOUTCOMES').click(actionOutcomes.refresh);
 
-    if (typeof swal === "function") {
-        $('#RESETCONF').click(function(){ swal({title:"Are you sure?",text:"DVM configuration will be returned to the default state.<br>DVM database <u>will not be wiped</u> of any of its contents!",type:"warning",html:true,showCancelButton:true}, ResetConfig); });
-        $('#RESETALL').click(function(){ swal({title:"Are you sure?",text:"DVM configuration will be returned to the default state.<br>DVM database <u>will be wiped</u> of all of its contents!",type:"warning",html:true,showCancelButton:true}, ResetAll); });
-    } else {
-        $('#RESETCONF').click(ResetConfig);
-        $('#RESETALL').click(ResetAll);
-    }
+    $('#RESETCONF').click(function(){ confirmReset(false); });
+    $('#RESETALL').click(function(){ confirmReset(true); });
 
     $('#SERVICE').change(checkRUNNING);
     $('.dvmlimit, .dvmlimit2').on('input change', checkLIMITS);
+    $('#dvm-alarms select[id*="UNIT"]').on('change', checkLIMITS);
 
     checkRUNNING();
     checkLIMITS();

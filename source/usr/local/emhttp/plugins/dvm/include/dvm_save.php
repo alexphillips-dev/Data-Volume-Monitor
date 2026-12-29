@@ -23,13 +23,17 @@
 require_once __DIR__.'/dvm_editor.php';
 header('Content-Type: application/json; charset=utf-8');
 try {
-    $path = dvm_editor_save(
+    $result = dvm_editor_save(
         $_POST['editfile'] ?? null,
         $_POST['editdata'] ?? null,
         '/etc/vnstat/',
-        '/boot/config/plugins/dvm/vnstat/'
+        '/boot/config/plugins/dvm/vnstat/',
+        $_POST['revision'] ?? null
     );
-    echo json_encode(['success' => true, 'saved' => $path]);
+    echo json_encode(['success' => true] + $result);
+} catch (DvmEditorConflict $error) {
+    http_response_code(409);
+    echo json_encode(['error' => $error->getMessage()]);
 } catch (InvalidArgumentException $error) {
     http_response_code(400);
     echo json_encode(['error' => $error->getMessage()]);

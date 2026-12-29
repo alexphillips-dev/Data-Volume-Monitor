@@ -17,7 +17,19 @@ assert.equal(totals(rows,'row').total,3);
 assert.match(csv(rows),/2024-03-01,,,,2024-02-27,,/);
 assert.match(csv(rows),/2024-03-02,0,0,0/);
 assert.equal(windowRows(history,'year').at(-1).label,'2024-02');
-assert.equal(windowRows(history,'hour').at(-1).label,'2024-03-02 01:05');
+const hourly = Array.from({length:12}, (_,i)=>({
+    label:new Date(Date.UTC(2026,0,1,11,5+i*5)).toISOString().slice(0,16).replace('T',' '),rx:100,tx:0
+}));
+for (const minute of ['00','01','02','03','04']) {
+    const result=windowRows({...history,clock:'2026-01-01 12:'+minute,rows:hourly},'hour');
+    assert.equal(result.at(-1).label,'2026-01-01 12:00');
+    assert.equal(totals(result,'row').total,1200);
+    assert.doesNotMatch(csv(result),/12:05/);
+}
+const delayed=windowRows({...history,clock:'2026-01-01 12:05',rows:hourly},'hour');
+assert.equal(delayed.at(-1).label,'2026-01-01 12:05');
+assert.equal(delayed.at(-1).row,null);
+assert.equal(delayed.at(-2).row.rx,100);
 assert.equal(windowRows(history,'day')[0].label,'2024-03-01 02:00');
 assert.throws(()=>windowRows(history,'custom',null,'2024-03-01','2024-02-29'));
 assert.throws(()=>windowRows(history,'custom',null,'2024-03-01','2024-03-03'));

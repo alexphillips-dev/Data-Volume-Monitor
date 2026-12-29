@@ -107,6 +107,7 @@ function dvmOpenEditor(panel) {
     var loadedFile = null;
     var saving = false;
     var loadedSnapshot = '';
+    var loadedRevision = null;
 
     function backendError(data, fallback) {
         return data && typeof data.error === 'string' && data.error.trim() ? data.error : fallback;
@@ -148,11 +149,12 @@ function dvmOpenEditor(panel) {
 
         $.getJSON('/plugins/dvm/include/dvm_edit.php', {editfile: selectedFile}, function (data) {
             if (generation !== loadGeneration || selectedFile !== $('#editfile').val()) return;
-            if (typeof data !== 'string') {
+            if (!data || typeof data.contents !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision)) {
                 $('#editstatus').text(backendError(data, 'Unable to load this configuration file. Select it again to retry.'));
                 return;
             }
-            editor.setValue(data);
+            editor.setValue(data.contents);
+            loadedRevision = data.revision;
             editor.clearHistory();
             editor.setOption('readOnly', false);
             loadedFile = selectedFile;
@@ -185,14 +187,18 @@ function dvmOpenEditor(panel) {
         if (saving || loadedFile === null || loadedFile !== $('#editfile').val()) return;
         editor.save();
         var saveData = $('#editform').serializeArray();
+        saveData.push({name:'revision', value:loadedRevision});
         var saveFile = loadedFile;
         var saveSnapshot = editor.getValue();
         var saveGeneration = loadGeneration;
         saving = true;
         updateSaveState();
         $.post('/plugins/dvm/include/dvm_save.php', saveData, function (data) {
-            if (data && data.success === true && data.saved === saveFile) {
-                if (loadedFile === saveFile && loadGeneration === saveGeneration) loadedSnapshot = saveSnapshot;
+            if (data && data.success === true && data.saved === saveFile && /^[a-f0-9]{64}$/.test(data.revision)) {
+                if (loadedFile === saveFile && loadGeneration === saveGeneration) {
+                    loadedSnapshot = saveSnapshot;
+                    loadedRevision = data.revision;
+                }
                 swal({title:'Configuration Saved', text:saveFile+'\n\nIt will be active on next DVM restart.', html:false, timer:3500, showConfirmButton:false, type:'success'});
             } else {
                 swal({title:'Configuration Error', text:backendError(data, 'Unable to confirm that '+saveFile+' was saved. Reload the file before retrying.'), html:false, type:'error'});

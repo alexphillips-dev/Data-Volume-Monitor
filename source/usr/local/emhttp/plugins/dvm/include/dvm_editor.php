@@ -31,7 +31,20 @@ function dvm_editor_read($requested, $base)
     return $contents;
 }
 
-function dvm_editor_save($requested, $contents, $base, $persistent, $replace = null)
+class DvmEditorConflict extends RuntimeException {}
+
+function dvm_editor_revision($contents, $backup)
+{
+    if (is_link($backup) || is_link(dirname($backup))) {
+        throw new RuntimeException('Invalid persistent configuration path.');
+    }
+    $flash = is_file($backup) ? @hash_file('sha256', $backup) : 'missing';
+    if ($flash === false) throw new RuntimeException('Unable to read the persistent configuration.');
+    return hash('sha256', hash('sha256', $contents).':'.$flash);
+}
+
+function dvm_editor_save($requested, $contents, $base, $persistent, $revision, $replace = null,
+                         $lockPath = '/var/lock/dvm-database.lock')
 {
     if (!is_string($contents)) {
         throw new InvalidArgumentException('Configuration content must be a string.');
@@ -39,10 +52,14 @@ function dvm_editor_save($requested, $contents, $base, $persistent, $replace = n
     $path = dvm_editor_resolve($requested, $base);
     $contents = str_replace("\r", '', $contents);
     $replace = $replace ?? function ($from, $to) { return @rename($from, $to); };
-    $lock = @fopen(dirname($path).'/.dvm-editor.lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX)) {
+    if (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+        throw new InvalidArgumentException('Reload the configuration before saving.');
+    }
+    // rc.vnstat holds this same lock across path resolution, publication and service changes.
+    $lock = @fopen($lockPath, 'c');
+    if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         if ($lock) fclose($lock);
-        throw new RuntimeException('Unable to lock the configuration for saving.');
+        throw new RuntimeException('DVM could not lock the configuration. Wait for service or database operations to finish and retry.');
     }
     $staged = [];
     try {
@@ -55,6 +72,9 @@ function dvm_editor_save($requested, $contents, $base, $persistent, $replace = n
         $backup = $persistent.DIRECTORY_SEPARATOR.basename($path);
         if (is_link($backup) || (file_exists($backup) && !is_file($backup))) {
             throw new RuntimeException('Invalid persistent configuration file; no files were changed.');
+        }
+        if (!hash_equals($revision, dvm_editor_revision(dvm_editor_read($path, $base), $backup))) {
+            throw new DvmEditorConflict('This file changed after loading. Copy your draft, reload the file and reconcile the changes.');
         }
         $mode = fileperms($path) & 0777;
         $runtimeStage = dvm_editor_stage(dirname($path), $contents, $mode);
@@ -80,7 +100,10 @@ function dvm_editor_save($requested, $contents, $base, $persistent, $replace = n
             }
             throw new RuntimeException('Runtime save failed; the previous persistent configuration was restored.');
         }
-        return $path;
+        if (@file_get_contents($path) !== $contents || @file_get_contents($backup) !== $contents) {
+            throw new RuntimeException('Cannot verify both saved copies. Keep your draft and check the runtime and flash files.');
+        }
+        return ['saved'=>$path, 'revision'=>dvm_editor_revision($contents, $backup)];
     } finally {
         foreach ($staged as $temporary) if (is_file($temporary)) @unlink($temporary);
         flock($lock, LOCK_UN);

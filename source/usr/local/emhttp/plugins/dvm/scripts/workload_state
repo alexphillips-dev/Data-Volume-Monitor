@@ -10,7 +10,11 @@ dvm_receipt() {
     digest=${key%% *}
     [[ "$digest" =~ ^[a-f0-9]{64}$ ]] && [ ! -L "$file" ] || return 1
     if [ "$operation" = record ]; then
-        printf '%s\n' "$digest" >> "$file"
+        if [[ "$file" == *.docker ]]; then
+            printf '%s\n' "$digest" > "$file"
+        elif ! grep -Fqx -- "$digest" "$file" 2>/dev/null; then
+            printf '%s\n' "$digest" >> "$file"
+        fi
     elif [ "$operation" = forget ]; then
         sed -i "/^$digest$/d" "$file"
     else

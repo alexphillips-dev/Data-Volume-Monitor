@@ -94,12 +94,15 @@ fi
 dvm_measure_rule() {
     local rule="$1" alarm="$2" iface="$3" period="$4" mode="$5" limit="$6" unit="$7"
     local docker_stop="$9" vm_stop="${11}" result=error
-    if [ "$limit" == -1 ]; then
+    if [[ "$limit" =~ ^[[:space:]]*-1[[:space:]]*$ ]]; then
         RULE_RESULTS[$rule]=disabled
         return
     fi
-    if [ -n "$iface" ] && [ "$iface" != noiface ] && [ -e "/sys/class/net/${iface}" ] &&
-       { [ "$alarm" == 0 ] || [ "$iface" != "$PRIMARY" ]; }; then
+    if [[ -z "$iface" || "$iface" == noiface || ( "$alarm" != 0 && "$iface" == "$PRIMARY" ) ]]; then
+        RULE_RESULTS[$rule]=ineligible
+        return
+    fi
+    if [ -e "/sys/class/net/$iface" ]; then
         if ! result=$(php "$THRESHOLD" "$iface" "$period" "$limit" "$unit" "$mode") && [ "$result" != unavailable ]; then
             result=error
         fi
@@ -154,18 +157,17 @@ dvm_process_rule() {
     if [ -n "$RETRY_RULE" ] && [ "$RETRY_RULE" != "$rule" ]; then return 0; fi
     [ -z "$RETRY_RULE" ] || RETRY_HANDLED=1
     printf '%s (%s) %s %s [%s %s]... ' "$rule" "$iface" "$period" "$mode" "$limit" "$unit"
-    if [ "$limit" == -1 ]; then
+    result=${RULE_RESULTS[$rule]}
+    if [[ "$result" == disabled || "$result" == ineligible ]]; then
         if [ -n "$RETRY_RULE" ]; then echo "Retry rejected: rule disabled."; return 1; fi
-        echo "NOT CHECKING (LIMIT DISABLED)"
+        echo "NOT CHECKING ($result)"
         [ "$DRY_RUN" -eq 1 ] || rm -f "$marker"
         return 0
     fi
-    if [ -z "$iface" ] || [ "$iface" == noiface ] || [ ! -e "/sys/class/net/${iface}" ] ||
-       { [ "$alarm" != 0 ] && [ "$iface" == "$PRIMARY" ]; }; then
-        echo "Interface unavailable or primary interface used as secondary; no actions performed."
+    if [ ! -e "/sys/class/net/$iface" ]; then
+        echo "Interface unavailable; no actions performed."
         return 1
     fi
-    result=${RULE_RESULTS[$rule]}
     if [ "$result" == unavailable ]; then
         echo "UNAVAILABLE (STALE SAMPLE OR NO CURRENT PERIOD RECORD - STATE UNCHANGED)"
         return 1
@@ -177,14 +179,18 @@ dvm_process_rule() {
     case "$period" in h) period_name=hour; period_title=Hour;; d) period_name=day; period_title=Day;; m) period_name=month; period_title=Month;; y) period_name=year; period_title=Year;; esac
     if [ "$mode" == rx ]; then direction=IN; else direction=OUT; fi
     if [ "$result" == exceeded ]; then
-        [ -f "$marker" ] || transition=yes
+        [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$iface" ]] || transition=yes
         actions="$BADACTIONS"; notifications="$BADNOTIFY"
         docker_target="$docker_stop"; vm_target="$vm_stop"; custom_function="$bad_function"
         docker_operation=stop; vm_operation=down; verb=stopped; vm_verb=disconnected
         description="The per ${period_name} ${direction}-bound data volume was exceeded."
         notify_kind=alert; notify_subject="Alert ${SUBJECT} (${iface}): ${period_title} ${mode^^}"
     else
-        [ -f "$marker" ] && transition=yes
+        if [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$iface" ]]; then
+            transition=yes
+        elif [ "$DRY_RUN" -eq 0 ] && [ -z "$RETRY_RULE" ]; then
+            rm -f -- "$marker" || return 1
+        fi
         actions="$GOODACTIONS"; notifications="$GOODNOTIFY"
         docker_target="$docker_start"; vm_target="$vm_start"; custom_function="$good_function"
         docker_operation=start; vm_operation=up; verb=started; vm_verb=reconnected
@@ -255,12 +261,18 @@ dvm_process_rule() {
         echo "Unable to record automation attempt; no actions performed."
         return 1
     fi
-    if [ "$result" = exceeded ] && [ -z "$RETRY_RULE" ]; then
-        rm -f -- "$receipt.docker" "$receipt.vm" || return 1
-    fi
     # Consume the transition before starting side effects. If interrupted, the
     # running outcome remains visible and is never silently replayed by cron.
-    if [ "$result" == exceeded ]; then touch "$marker" || return 1; else rm -f "$marker" || return 1; fi
+    if [ "$result" == exceeded ]; then
+        local stage
+        stage=$(mktemp "$marker.XXXXXX") || return 1
+        if ! printf '%s\n' "$iface" > "$stage" || ! mv -fT -- "$stage" "$marker"; then
+            rm -f -- "$stage"
+            return 1
+        fi
+    else
+        rm -f -- "$marker" || return 1
+    fi
     if [ "${codes[0]}" == pending ]; then
         if [ "${RESTOREOWNED:-enable}" = disable ]; then
             docker "$docker_operation" "$docker_target" 2>&1 | logger -t dvm-notify

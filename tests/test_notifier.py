@@ -144,13 +144,74 @@ class ThresholdTests(unittest.TestCase):
     def test_query_error_preserves_existing_marker(self):
         fixture = Fixture(overrides="GOODACTIONS=enable\nRXDOCKERHSTART=test\n", query_status=1)
         marker = fixture.root / 'tmp/dvm_h_bad_rx_notified'
-        marker.touch()
+        marker.write_text('eth0')
         try:
             fixture.run()
             self.assertTrue(marker.exists())
             self.assertEqual(fixture.output(), '')
         finally:
             fixture.close()
+
+    def test_primary_change_does_not_transfer_alarm(self):
+        for normal in [False, True]:
+            with self.subTest(normal=normal):
+                f = Fixture(overrides='RXDOCKERHSTOP=one\nGOODACTIONS=enable\nGOODNOTIFY=enable\n')
+                self.addCleanup(f.close)
+                self.assertEqual(f.run().returncode, 0)
+                self.assertIn('DOCKER stop one', f.output())
+                f.record.write_text('')
+                with (f.root / 'config').open('a') as stream:
+                    stream.write('PRIMARY=eth1\nRXDOCKERHSTOP=two\nRXDOCKERHSTART=two\n')
+                f.payload_for('eth1')
+                if normal:
+                    self.normal_sample(f)
+                self.assertEqual(f.run().returncode, 0)
+                self.assertEqual(f.run().returncode, 0)
+                self.assertEqual(f.output().count('DOCKER stop two'), int(not normal))
+                self.assertNotIn('DOCKER start', f.output())
+                self.assertEqual(f.output().count('NOTIFY'), int(not normal))
+
+    def test_only_applicable_rules_hold_recovery(self):
+        for iface, limit, holds in [('eth0', '1', False), ('eth1', ' -1 ', False),
+                                    ('noiface', '1', False), ('missing', '1', True)]:
+            with self.subTest(iface=iface, limit=limit):
+                f = Fixture(overrides=f'GOODACTIONS=enable\nRXDOCKERHSTART=test\nRXDOCKERHSTOP=test\n'
+                            f'CUSTOM1INTERFACE={iface}\nCUSTOM1LIMIT="{limit}"\nCUSTOM1STOP=test\n')
+                self.addCleanup(f.close)
+                f.run()
+                self.normal_sample(f)
+                result = f.run()
+                self.assertEqual('DOCKER start test' in f.output(), not holds, result.stdout)
+                self.assertEqual(b'deferred by secondary-1' in result.stdout, holds)
+
+    def test_reexceed_after_failed_recovery_keeps_proof(self):
+        f = Fixture(overrides='RESTOREOWNED=enable\nGOODACTIONS=enable\nRXDOCKERHSTART=test\nRXDOCKERHSTOP=test\n')
+        self.addCleanup(f.close)
+        state = f.root / 'record-state'
+        state.write_text('running start end')
+        mock = """
+docker() {
+    case "$1" in
+        inspect) echo "$(printf '%064d' 1) $(cat "$RECORD-state")" ;;
+        stop) echo 'exited start new' > "$RECORD-state" ;;
+        start) [ ! -f "$RECORD-fail" ] || return 1; echo 'running again end' > "$RECORD-state" ;;
+    esac
+}
+"""
+        f.script = f.script.replace('#!/bin/bash', mock + '\n#!/bin/bash', 1)
+        query = f.root / 'query.json'
+        exceeded = query.read_text()
+        self.assertEqual(f.run().returncode, 0)
+        fail = f.root / 'record-fail'
+        fail.touch()
+        self.normal_sample(f)
+        self.assertNotEqual(f.run().returncode, 0)
+        fail.unlink()
+        query.write_text(exceeded)
+        self.assertEqual(f.run().returncode, 0)
+        self.normal_sample(f)
+        self.assertEqual(f.run().returncode, 0)
+        self.assertEqual(state.read_text().strip(), 'running again end')
 
     def test_owned_recovery_requires_same_stopped_instance_and_prior_running_state(self):
         for initial, manual, expected in [('running', False, True), ('exited', False, False), ('running', True, False)]:
@@ -202,11 +263,20 @@ virsh() {
         domid) echo 10 ;;
         domiflist) printf 'header\\n---\\nvnet0 bridge 00:00:00:00:00:01\\nvnet1 bridge 00:00:00:00:00:02\\n' ;;
         domif-getlink) echo "$3 $(cat "$RECORD-${3##*:}")" ;;
-        domif-setlink) echo "LINK ${3##*:} $4" >> "$RECORD"; echo "$4" > "$RECORD-${3##*:}" ;;
+        domif-setlink) [ ! -f "$RECORD-fail" ] || return 1; echo "LINK ${3##*:} $4" >> "$RECORD"; echo "$4" > "$RECORD-${3##*:}" ;;
     esac
 }
 """
         fixture.script = fixture.script.replace('#!/bin/bash', mock + '\n#!/bin/bash', 1)
+        self.assertEqual(fixture.run().returncode, 0)
+        query = fixture.root / 'query.json'
+        exceeded = query.read_text()
+        fail = fixture.root / 'record-fail'
+        fail.touch()
+        self.normal_sample(fixture)
+        self.assertNotEqual(fixture.run().returncode, 0)
+        fail.unlink()
+        query.write_text(exceeded)
         self.assertEqual(fixture.run().returncode, 0)
         self.normal_sample(fixture)
         self.assertEqual(fixture.run().returncode, 0)
@@ -229,7 +299,7 @@ virsh() {
         config = fixture.root / 'config'
         config.write_text('\n'.join(line for line in config.read_text().splitlines() if not line.startswith('RESTOREOWNED='))+'\n')
         try:
-            (fixture.root / 'tmp/dvm_h_bad_rx_notified').touch()
+            (fixture.root / 'tmp/dvm_h_bad_rx_notified').write_text('eth0')
             self.assertEqual(fixture.run().returncode, 0)
             self.assertEqual(fixture.outcomes()[0]['components']['docker']['status'], 'skipped')
             self.assertNotIn('DOCKER start', fixture.output())
@@ -239,7 +309,7 @@ virsh() {
     def test_normal_transition_runs_recovery(self):
         fixture = Fixture(overrides="GOODACTIONS=enable\nRXDOCKERHSTART=test\n", state="normal")
         marker = fixture.root / 'tmp/dvm_h_bad_rx_notified'
-        marker.touch()
+        marker.write_text('eth0')
         try:
             fixture.run()
             self.assertFalse(marker.exists())
@@ -280,7 +350,7 @@ class ConcurrencyTests(unittest.TestCase):
         fixture = Fixture(overrides='RXDOCKERHSTOP=test\nRXVMHSTOP=vm\nRXLIMITD=1\nRXUNITD=B\n'
                                    'RXDOCKERDSTART=test\nRXVMDSTART=vm\nGOODACTIONS=enable\n')
         try:
-            (fixture.root / 'tmp/dvm_d_bad_rx_notified').touch()
+            (fixture.root / 'tmp/dvm_d_bad_rx_notified').write_text('eth0')
             fixture.script = 'day_rx_normal_again() { return 0; }\n' + fixture.script
             runner = fixture.root / 'runner.php'
             runner.write_text(runner.read_text().replace(
@@ -364,7 +434,7 @@ class VmTests(unittest.TestCase):
             if secondary:
                 fixture.payload_for('eth1')
             if recovery:
-                (fixture.root / ('tmp/dvm1_eth1_h_bad_rx_notified' if secondary else 'tmp/dvm_h_bad_rx_notified')).touch()
+                (fixture.root / ('tmp/dvm1_eth1_h_bad_rx_notified' if secondary else 'tmp/dvm_h_bad_rx_notified')).write_text('eth1' if secondary else 'eth0')
             try:
                 fixture.run()
                 self.assertIn('VIRSH domif-setlink test vnet0 ' + ('up' if recovery else 'down'), fixture.output())
@@ -427,7 +497,7 @@ class DiagnosticTests(unittest.TestCase):
         for overrides, state in [('RXLIMITH=-1\n', 'exceeded'), ('GOODACTIONS=enable\nRXDOCKERHSTART=test\n', 'normal')]:
             fixture = Fixture(overrides=overrides, state=state)
             marker = fixture.root / 'tmp/dvm_h_bad_rx_notified'
-            marker.touch()
+            marker.write_text('eth0')
             try:
                 fixture.run('--dry-run')
                 self.assertTrue(marker.exists())

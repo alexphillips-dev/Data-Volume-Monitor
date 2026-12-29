@@ -1,6 +1,7 @@
 <?php
 // Render production option markup with isolated discovery fixtures.
 $root = __DIR__.'/../source/usr/local/emhttp/plugins/dvm';
+require_once $root.'/include/dvm_threshold.php';
 $page = file_get_contents($root.'/DVMcontrol.page');
 if (is_file($root.'/include/dvm_inventory.php')) require $root.'/include/dvm_inventory.php';
 function mk_option($selected, $value, $label) {
@@ -29,6 +30,16 @@ function render_choice($page, $id, $configured, $items, $status = 'ok') {
 }
 $failed = 0;
 $cases = [
+    'all supported units round-trip in every threshold selector' => function () use ($page) {
+        preg_match_all('/<select id="((?:RX|TX)UNIT[HDMY]|CUSTOM[1-6]UNIT)"/', $page, $matches);
+        check(count($matches[1]) === 14, 'Missing threshold units');
+        foreach ($matches[1] as $id) {
+            foreach (['B','KB','MB','GB','TB','PB','EB','kB','KiB','MiB','GiB','TiB','PiB','EiB'] as $unit) {
+                [$posted] = render_choice($page, $id, $unit, []);
+                check($posted === $unit, "$id submitted $posted instead of $unit");
+            }
+        }
+    },
     'missing Docker target survives Apply' => function () use ($page) {
         [$selected, $html] = render_choice($page, 'RXDOCKERHSTOP', 'saved-container', ['other-container']);
         check($selected === 'saved-container', 'Browser selected '.$selected.' instead of saved-container');

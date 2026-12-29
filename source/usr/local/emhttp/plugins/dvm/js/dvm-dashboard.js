@@ -26,7 +26,7 @@
         return {ms: sample.ms, rx: Number(rx) * 1000 / elapsed, tx: Number(tx) * 1000 / elapsed};
     }
 
-    function chart(element) {
+    function chart(element, listen) {
         const group = element.querySelector('g');
         const paths = group.querySelectorAll('path');
         const marker = element.querySelector('line');
@@ -113,14 +113,14 @@
             inspect(cursor);
         }
 
-        element.addEventListener('pointermove', event => {
+        listen(element, 'pointermove', event => {
             const box = element.getBoundingClientRect();
             inspect(600 * (event.clientX - box.left) / box.width);
         });
-        element.addEventListener('pointerleave', () => inspect(null));
-        element.addEventListener('focus', () => inspect(600));
-        element.addEventListener('blur', () => inspect(null));
-        element.addEventListener('keydown', event => {
+        listen(element, 'pointerleave', () => inspect(null));
+        listen(element, 'focus', () => inspect(600));
+        listen(element, 'blur', () => inspect(null));
+        listen(element, 'keydown', event => {
             if (event.key === 'Escape') inspect(null);
             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
@@ -140,7 +140,12 @@
         const orb = find('.dvmorbicon');
         const summary = find('.dvm-summary');
         const status = find('.dvm-collected');
-        const graph = chart(find('.dvm-graph'));
+        const removeListeners = [];
+        function listen(target, type, handler) {
+            target.addEventListener(type, handler);
+            removeListeners.push(() => target.removeEventListener(type, handler));
+        }
+        const graph = chart(find('.dvm-graph'), listen);
         const historyQuery = {mode:'widget', iface:choice.value};
         const liveQuery = {iface:choice.value};
         let paused = false;
@@ -250,7 +255,7 @@
             button.tabIndex = 0;
             button.setAttribute('role', 'button');
             button.setAttribute('aria-label', button.title || 'Show or hide content');
-            button.addEventListener('keydown', event => {
+            listen(button, 'keydown', event => {
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     button.click();
@@ -266,16 +271,15 @@
             observer.disconnect();
             history.stop();
             live.stop();
-            choice.removeEventListener('change', select);
-            document.removeEventListener('visibilitychange', sync);
-            root.removeEventListener('pagehide', hide);
-            root.removeEventListener('pageshow', show);
+            removeListeners.splice(0).forEach(remove => remove());
+            graph.reset('Sampling…');
+            if (root.DVMDashboard.dispose === dispose) delete root.DVMDashboard.dispose;
         }
         root.DVMDashboard.dispose = dispose;
-        choice.addEventListener('change', select);
-        document.addEventListener('visibilitychange', sync);
-        root.addEventListener('pagehide', hide);
-        root.addEventListener('pageshow', show);
+        listen(choice, 'change', select);
+        listen(document, 'visibilitychange', sync);
+        listen(root, 'pagehide', hide);
+        listen(root, 'pageshow', show);
         sync();
     }
 

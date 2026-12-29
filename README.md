@@ -188,7 +188,9 @@ user actions, and periodic custom alarms disabled. Every threshold starts at `-1
 
 Enter a **positive whole number** and a unit. Enter **`-1`** to disable a limit.
 Zero, other negative numbers, fractions, and malformed input do not represent
-valid active limits. The settings UI offers B, KB, MB, GB, and TB.
+valid active limits. Settings preserves B, KB through EB, KiB through EiB,
+and decimal kB. The largest valid number depends on the selected unit. Apply
+checks all 14 limits, including limits on the other threshold tab.
 Thresholds show **Disabled** in red for `-1`, **Enabled** in green for a positive
 whole-number limit, and **Invalid** in red for invalid input. These labels
 describe the entered limit; notifications and actions use their separate
@@ -206,9 +208,10 @@ slots must not use the primary interface; use its primary controls instead.
 The evaluator uses vnStat's native period, unit, and comparison behavior. A limit
 is exceeded when usage is **strictly greater** than the limit. The latest vnStat
 period record is used; labels do not imply a rolling 24-hour or 30-day window.
-Unit interpretation follows vnStat configuration, including `UnitMode`. Report
-formatting uses decimal sizes, so do not infer threshold conversion solely from
-a displayed rounded figure. Check effective settings when exact byte limits matter.
+The bundled vnStat 2.14 alert parser uses powers of 1024 for KB through EB
+and KiB through EiB in all three display modes. Lowercase `kB` means 1000
+bytes. Review manually entered `kB` limits before updating because DVM now
+accepts this spelling. Report formatting uses decimal sizes.
 
 ### State and notification behavior
 
@@ -234,7 +237,11 @@ Exceeded and recovery notifications have separate switches. User actions also
 have separate exceeded and recovery switches. These global switches govern
 eligible primary and secondary rules.
 
-Transition markers suppress repeat actions for an observed state. They are
+Transition markers suppress repeat actions for the same interface, direction
+and period. Switching the primary interface starts an independent check.
+Disabled rules and secondary slots assigned to the primary interface do not
+block recovery. An enabled rule awaiting fresh data still blocks recovery
+of its configured stop target. Transition markers are
 temporary, are cleared during service lifecycle operations, and do not provide
 permanent once-only delivery across restarts. Failed actions are reported but
 are not automatically retried on every repeated check.
@@ -278,7 +285,9 @@ active VM link. DVM checks the container ID and stop history, or the guest UUID,
 running instance and individual network link. It skips already stopped containers,
 links already down and unmatched recovery targets. Check **Automation Outcomes**
 for skipped operations. A deferred start needs a retry of the rule that made
-the change.
+the change. If usage exceeds the limit again before a failed or deferred
+recovery succeeds, DVM keeps the proof for the next recovery and rechecks
+the workload identity before acting.
 
 Proof is local to this boot and bound to the settings and action script. Changes
 to either file, loss of transition markers during a restart or actions taken by
@@ -357,6 +366,8 @@ physical interfaces for important automation.
 ### Traffic Analytics
 
 Choose an interface and an interval from the last hour to the last 12 months.
+The hour view ends at the current five-minute interval. A delayed save leaves
+a gap until the new record arrives. Exports use those same interval labels.
 Custom dates cover up to 366 days inclusive. The hour view uses five-minute
 records, the 24-hour view uses hourly records and the year view uses vnStat
 months. Daily views include a calendar heatmap. Select a day or use the chart's
@@ -402,7 +413,10 @@ The editor reads direct regular `.conf` and `.sh` files inside `/etc/vnstat`.
 Other paths, nested files, unsupported types, and symlinks are rejected. Wait for
 the selected file to load before editing/saving.
 
-A successful save updates runtime and persistent copies. Writes are staged,
+A save checks the loaded revision of both runtime and persistent copies
+under the same lock used by service operations. If another editor changed
+either copy, copy your draft before reloading and merging the changes.
+A successful save verifies both copies. Writes are staged,
 checked, and replaced individually; handled partial failures trigger rollback.
 If rollback retains a recovery copy, its location appears in the save endpoint's
 JSON error response and is displayed as plain text in the editor's error
@@ -455,7 +469,10 @@ Unavailable measurements must never be interpreted as an exceeded limit.
 
 ### Reboot persistence
 
-When enabled, the service installs and verifies its own marked shutdown hook.
+Applying Service settings synchronizes the saved configuration and shutdown
+hook even when DVM is stopped. Restart requires an enabled service. Default
+applies the saved default service state.
+When persistence is enabled, DVM installs and verifies its own marked shutdown hook.
 It supports shell-script layouts without relying on a particular host comment,
 preserves unrelated host content, and reports an error if the hook cannot be
 installed safely. Backup failure is logged without interrupting the host's
@@ -466,6 +483,12 @@ recognized legacy line), leaving unrelated host hooks and commands intact.
 The service restores a matching backup when the configured runtime database is missing. Existing runtime data
 is retained. Configuration restore excludes database/SQLite companion files,
 preventing a stale configuration mirror from replacing current traffic history.
+
+DVM refuses to copy a stopped database with a nonempty WAL or rollback
+journal. If the database is missing and SQLite companion files remain
+(`-wal`, `-shm` or `-journal`), automatic restoration pauses. Preserve those
+files for recovery with the database they belong to. After isolating the
+entire old file set, retry with a clear destination and an independent backup.
 
 New backups bind their source path to a checksum. The host's `sqlite3` command
 checks database integrity and vnStat checks readability. Before publishing a new backup,

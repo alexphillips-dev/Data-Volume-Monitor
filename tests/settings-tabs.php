@@ -1,6 +1,7 @@
 <?php
 // Exercise the real controls without running inventory, service or flash commands.
 $root = __DIR__.'/../source/usr/local/emhttp/plugins/dvm';
+require_once $root.'/include/dvm_threshold.php';
 require $root.'/include/dvm_inventory.php';
 require $root.'/include/dvm_release.php';
 

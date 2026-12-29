@@ -21,7 +21,7 @@
         const mode = modes[range];
         const clock = date(history.clock);
         const step = mode === 'f' ? 300000 : mode === 'h' ? 3600000 : day;
-        let end = Math.floor((clock + (mode === 'f' ? step / 2 : 0)) / step) * step;
+        let end = Math.floor(clock / step) * step;
         let count = {hour:12,day:24,week:7,month:30,year:12}[range];
         if (range === 'cycle') {
             if (!plan || plan.error) throw Error('Select the primary interface and configure a monthly allowance under DVM Settings.');

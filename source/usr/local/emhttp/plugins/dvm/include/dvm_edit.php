@@ -22,7 +22,10 @@
 require_once __DIR__.'/dvm_editor.php';
 header('Content-Type: application/json; charset=utf-8');
 try {
-    echo json_encode(dvm_editor_read($_GET['editfile'] ?? null, '/etc/vnstat/'));
+    $path = dvm_editor_resolve($_GET['editfile'] ?? null, '/etc/vnstat/');
+    $contents = dvm_editor_read($path, '/etc/vnstat/');
+    $backup = '/boot/config/plugins/dvm/vnstat/'.basename($path);
+    echo json_encode(['contents'=>$contents, 'revision'=>dvm_editor_revision($contents, $backup)]);
 } catch (InvalidArgumentException $error) {
     http_response_code(400);
     echo json_encode(['error' => $error->getMessage()]);

@@ -1,6 +1,7 @@
 <?php
 // Render only the production threshold fragment: no Unraid bootstrap or commands.
 $root = __DIR__.'/../source/usr/local/emhttp/plugins/dvm';
+require_once $root.'/include/dvm_threshold.php';
 $page = file_get_contents($root.'/DVMcontrol.page');
 $config = file_get_contents($root.'/include/dvm_config.php');
 require $root.'/include/dvm_inventory.php';
@@ -134,7 +135,7 @@ $cases = [
             $unit = $xpath->query('//select[@id="'.$row['fields'][1].'"]/option');
             $values = [];
             foreach ($unit as $option) $values[] = $option->getAttribute('value');
-            check($values === ['B', 'KB', 'MB', 'GB', 'TB'], 'Unit options changed');
+            check($values === array_keys(dvm_threshold_maxima()), 'Unit options changed');
             foreach (array_slice($row['fields'], 2) as $key) check($posted[$key] === 'disable', 'Default action changed');
         }
     },

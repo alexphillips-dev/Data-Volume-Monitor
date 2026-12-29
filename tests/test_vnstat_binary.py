@@ -161,7 +161,7 @@ echo dvm_threshold_evaluate($argv[3], $argv[4], $argv[5], $argv[6], $argv[7], $r
             db.execute("UPDATE hour SET date=datetime('now','localtime')")
         self.assertEqual(self.evaluate(), 'exceeded')
 
-    def test_unusable_backups_cannot_replace_or_restore_over_valid_history(self):
+    def storage_runner(self):
         flash = self.root / 'flash'
         flash.mkdir()
         with sqlite3.connect(self.db) as db:
@@ -190,6 +190,10 @@ sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
         def run(action):
             return subprocess.run(['bash'], input=prefix + functions + '\n' + action + '\n',
                                   text=True, capture_output=True, timeout=15)
+        return run, flash, content
+
+    def test_unusable_backups_cannot_replace_or_restore_over_valid_history(self):
+        run, flash, content = self.storage_runner()
         self.assertEqual(run('backup_db').returncode, 0)
         self.assertEqual(run('backup_db').returncode, 0)
         self.assertCountEqual([path.name for path in flash.iterdir()],
@@ -208,6 +212,14 @@ sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
         self.assertEqual(backup.read_bytes(), broken)
         (flash / 'vnstat.db.path').write_text(f'{self.db}\n{hashlib.sha256(broken).hexdigest()}\n')
         self.db.unlink()
+        # A read-only WAL health check can leave a zero-byte WAL and shared
+        # memory. Preserve even those orphans until the operator isolates them.
+        orphans = list(self.db.parent.glob('vnstat.db-*'))
+        if orphans:
+            self.assertNotEqual(run('restore_db').returncode, 0)
+            self.assertFalse(self.db.exists())
+            for orphan in orphans:
+                orphan.rename(self.root / orphan.name)
         self.assertEqual(run('restore_db').returncode, 0)
         self.assertEqual(self.db.read_bytes(), content)
         self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'previous')
@@ -216,6 +228,52 @@ sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
         self.assertNotEqual(run('restore_db').returncode, 0)
         self.assertFalse(self.db.exists())
         self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'failed')
+
+    def test_interrupted_transaction_and_orphaned_journals(self):
+        run, flash, _ = self.storage_runner()
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("pragma journal_mode=delete").fetchone()[0], "delete")
+            db.execute("create table filler(payload blob)")
+            db.executemany("insert into filler values(randomblob(?))", [(3000,)] * 50)
+        db.close()
+        self.assertEqual(run('backup_db').returncode, 0)
+        self.assertEqual(run('backup_db').returncode, 0)
+        saved = {p.name: p.read_bytes() for p in flash.iterdir()}
+        wal = Path(str(self.db) + '-wal')
+        wal.write_bytes(b'uncheckpointed')
+        self.assertNotEqual(run('backup_db').returncode, 0)
+        self.assertEqual(saved, {p.name: p.read_bytes() for p in flash.iterdir()})
+        wal.unlink()
+        self.set_usage(123456)
+        subprocess.run([sys.executable, '-c', """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("pragma cache_size=2")
+db.execute("begin immediate")
+db.execute("update interface set rxtotal=987654")
+db.execute("update filler set payload=randomblob(3000)")
+os._exit(0)
+""", str(self.db)], check=True)
+        journal = Path(str(self.db) + '-journal')
+        self.assertGreater(journal.stat().st_size, 0)
+        with self.subTest(operation='backup'):
+            self.assertNotEqual(run('backup_db').returncode, 0)
+            self.assertEqual(saved, {p.name: p.read_bytes() for p in flash.iterdir()})
+        self.db.unlink()
+        for suffix in ('-journal', '-wal', '-shm'):
+            companion = Path(str(self.db) + suffix)
+            if companion != journal:
+                companion.write_bytes(b'orphan')
+            original = companion.read_bytes()
+            with self.subTest(operation='restore', suffix=suffix):
+                self.assertNotEqual(run('restore_db').returncode, 0)
+                self.assertFalse(self.db.exists())
+                self.assertEqual(companion.read_bytes(), original)
+                self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'failed')
+            companion.unlink()
+            self.db.unlink(missing_ok=True)
+        self.assertEqual(run('restore_db').returncode, 0)
+        self.assertEqual(self.db.read_bytes(), saved['vnstat.db'])
 
     def test_purge_revalidates_preview_and_reports_partial_results(self):
         plugin = ROOT / 'source/usr/local/emhttp/plugins/dvm'
@@ -374,6 +432,22 @@ exec '{self.root / 'vnstat'}' "$@"
                             prior = subprocess.run([str(legacy), '--config', str(self.config), '--alert', '0', '3',
                                                     period, mode, '1', 'KB', '-i', 'lo'], text=True, capture_output=True)
                             self.assertEqual(prior.returncode, old.returncode, prior.stderr + prior.stdout)
+
+    def test_unit_maxima_match_native_parser(self):
+        self.set_usage(1)
+        for mode in (0, 1, 2):
+            self.write_config(mode)
+            for power, units in enumerate([['B'], ['KB','KiB','kB'], ['MB','MiB'], ['GB','GiB'],
+                                           ['TB','TiB'], ['PB','PiB'], ['EB','EiB']]):
+                for unit in units:
+                    with self.subTest(unit=unit, mode=mode):
+                        factor = 1000 if unit == 'kB' else 1024**power
+                        maximum = (2**64-1) // factor
+                        raw = self.command('vnstat','--json','--alert','1','0','h','rx',str(maximum),unit,'-i','lo')
+                        limit = json.loads(raw.stdout)['interfaces'][0]['alert']['limit']
+                        self.assertEqual(limit['limit_bytes'], maximum * factor)
+                        self.assertEqual(self.evaluate(limit=str(maximum),unit=unit),'normal')
+                        self.assertEqual(self.evaluate(limit=str(maximum+1),unit=unit),'error')
 
     def test_missing_period_data_is_error_even_with_zero_backend_status(self):
         with sqlite3.connect(self.db) as db:

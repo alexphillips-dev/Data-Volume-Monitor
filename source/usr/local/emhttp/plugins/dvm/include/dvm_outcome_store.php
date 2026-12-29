@@ -114,6 +114,20 @@ function dvm_outcome_record($operation, $rule, $digest, $state, $iface, $codes) 
     }
     // A begin with no enabled components is still a valid in-progress attempt.
     $record['status'] = $operation === 'begin' ? 'running' : ($failed ? 'failed' : 'success');
+    // A second crossing can occur before a failed or deferred recovery is retried.
+    // Keep its proof only for the same rule, workload configuration and interface.
+    if ($operation === 'begin' && $state === 'exceeded') {
+        if (is_link(dvm_outcome_root())) throw new RuntimeException('Invalid workload proof directory.');
+        foreach (['docker', 'vm'] as $component) {
+            $file = dvm_outcome_root().'/'.$rule.'.'.$component;
+            $retain = $previous && hash_equals($previous['fingerprint'], $digest) &&
+                $previous['interface'] === $iface && ($previous['state'] === 'exceeded' ||
+                in_array($previous['components'][$component]['status'], ['failed', 'deferred', 'pending'], true));
+            if (!$retain && file_exists($file) && !unlink($file)) {
+                throw new RuntimeException('Unable to retire previous workload proof.');
+            }
+        }
+    }
     dvm_outcome_write($record);
 }
 function dvm_outcome_retry($rule, $digest, $state) {

@@ -24,8 +24,6 @@ PLGPATH="/boot/config/plugins/dvm"
 DOCROOT="/usr/local/emhttp/plugins/dvm"
 CONFIG=$PLGPATH/dvm.cfg
 
-[ -e "$CONFIG" ] && source $CONFIG
-
 load_paths() {
   local effective
   effective=$("$DOCROOT/scripts/vnstat_paths" "$CONFIGFILE") || return 1
@@ -125,8 +123,8 @@ backup_db() {
     local database_stage="$PLGPATH/vnstat.db.tmp.$$"
     local metadata_stage="$PLGPATH/vnstat.db.path.tmp.$$"
     local digest
-    if [ -s "$DATABASEFILE-wal" ]; then
-      echo "ERROR: The stopped vnStat database still has uncheckpointed WAL data; previous backups were retained." >&2
+    if [ -s "$DATABASEFILE-wal" ] || [ -s "$DATABASEFILE-journal" ]; then
+      echo "ERROR: The stopped vnStat database has a nonempty WAL or rollback journal; previous backups were retained." >&2
       return 1
     fi
     if ! cp -f "$DATABASEFILE" "$database_stage" || ! verify_database "$database_stage"; then
@@ -231,9 +229,19 @@ preserve_previous_backup() {
   return "$status"
 }
 
+restore_destination_clear() {
+  local companion
+  for companion in "$DATABASEFILE-wal" "$DATABASEFILE-shm" "$DATABASEFILE-journal"; do
+    if [ -e "$companion" ] || [ -L "$companion" ]; then
+      echo "ERROR: SQLite companion files remain at the restore destination. Preserve them for manual recovery." >&2
+      return 1
+    fi
+  done
+}
+
 restore_database_from() {
   local source_file=$1 expected_digest=$2 restore_stage digest
-  [ ! -e "$DATABASEFILE" ] && [ ! -L "$DATABASEFILE" ] || return 0
+  [ ! -e "$DATABASEFILE" ] && [ ! -L "$DATABASEFILE" ] || return 1
   mkdir -p "$DATABASEDIR" || return 1
   restore_stage=$(mktemp "$DATABASEDIR/.vnstat-restore.XXXXXX") || return 1
   local status=0
@@ -247,7 +255,8 @@ restore_database_from() {
   fi
   if [ "$status" -eq 0 ]; then
     # Keep a runtime database that appeared while the verified copy was staged.
-    mv -n -- "$restore_stage" "$DATABASEFILE" || status=1
+    restore_destination_clear && mv -n -- "$restore_stage" "$DATABASEFILE" &&
+      [ ! -e "$restore_stage" ] || status=1
   fi
   rm -f -- "$restore_stage"
   return "$status"
@@ -270,6 +279,10 @@ restore_result() {
 
 restore_db() {
   [ "$BACKUPDB" == "enable" ] && [ ! -e "$DATABASEFILE" ] && [ ! -L "$DATABASEFILE" ] || return 0
+  if ! restore_destination_clear; then
+    restore_result failed
+    return 1
+  fi
   local invalid=0
   if [ -e "$PLGPATH/vnstat.db" ] || [ -L "$PLGPATH/vnstat.db" ]; then
     if backup_pair_valid "$PLGPATH/vnstat.db" "$PLGPATH/vnstat.db.path" 1; then
@@ -404,7 +417,7 @@ write_config() {
   else
     if [ -f /boot/config/plugins/dynamix/dvm-notify.cron ]; then
       echo "Removing DVM notification and user action service from crontab..."
-      rm -f /boot/config/plugins/dynamix/dvm-notify.cron
+      rm -f /boot/config/plugins/dynamix/dvm-notify.cron || return 1
       rm -f /tmp/dvm*notified
     fi
   fi
@@ -441,7 +454,7 @@ write_config() {
   else
     if [ -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron ]; then
       echo "Removing DVM custom alarms script from crontab..."
-      rm -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron
+      rm -f /boot/config/plugins/dynamix/dvm-custom-alarms.cron || return 1
     fi
   fi
 
@@ -459,16 +472,38 @@ write_config() {
   sleep 1
 }
 
+# The host resolves Default and writes the form before invoking this command.
+# Keep plain stop separate for uninstall, upgrade and shutdown callers.
+apply_service() {
+  if [ "$SERVICE" == enable ]; then
+    if [ "$1" == restart ]; then
+      vnstat_restart
+    else
+      write_config && vnstat_start
+    fi
+  elif [ "$SERVICE" == disable ]; then
+    vnstat_stop && write_config
+  else
+    echo "ERROR: Unable to determine the saved DVM service setting." >&2
+    return 1
+  fi
+}
+
 # Serialize database mutations with manual and automatic cleanup. Status
 # remains callable by the retention worker while it holds this lock.
 case "$1" in
-  start|stop|restart|reload|remove_database|write_config|backup_db)
+  apply_service|start|stop|restart|reload|remove_database|write_config|backup_db)
     exec 8>/var/lock/dvm-database.lock || exit 1
     flock -w 30 8 || { echo "ERROR: Another DVM database operation is running." >&2; exit 1; }
     ;;
 esac
 
+[ -e "$CONFIG" ] && source "$CONFIG"
+
 case "$1" in
+  'apply_service')
+    apply_service "$2"
+    ;;
   'start')
     write_config || exit $?
     vnstat_start
@@ -504,7 +539,7 @@ case "$1" in
     backup_db
     ;;
   *)
-    echo "Usage: $0 {start|stop|restart|reload|status|health|write_config|backup_db|database_path|remove_database}"
+    echo "Usage: $0 {apply_service|start|stop|restart|reload|status|health|write_config|backup_db|database_path|remove_database}"
     exit 1
     ;;
 esac
