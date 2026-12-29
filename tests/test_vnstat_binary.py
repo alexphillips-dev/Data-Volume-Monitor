@@ -95,6 +95,58 @@ echo dvm_threshold_evaluate($argv[3], $argv[4], $argv[5], $argv[6], $argv[7], $r
             result = self.command(name, '--version', check=True)
             self.assertRegex(result.stdout, r'\b2\.14\b')
 
+    def test_five_minute_display_across_saves(self):
+        # vnStat keys traffic by interval start. Control the report clock independently
+        # of the last database save and leave longer periods available throughout.
+        start = 1735732800  # 2025-01-01 12:00:00 UTC
+        self.set_usage(123456)
+        with sqlite3.connect(self.db) as db:
+            for table in ('hour', 'day', 'month', 'year'):
+                db.execute(f"UPDATE {table} SET date=datetime(?, 'unixepoch')", (start,))
+
+        def check(now, saved, bucket, expected, *, stale=False, zero=False, zone='UTC'):
+            with self.subTest(now=now, saved=saved, bucket=bucket, zero=zero):
+                with sqlite3.connect(self.db) as db:
+                    db.execute("UPDATE interface SET updated=datetime(?, 'unixepoch')", (start + saved,))
+                    db.execute("DELETE FROM fiveminute")
+                    if bucket is not None:
+                        db.execute("INSERT INTO fiveminute(interface,date,rx,tx) VALUES(1,datetime(?, 'unixepoch'),?,?)",
+                                   (start + bucket, 0 if zero else 12000, 0 if zero else 4000))
+                result = subprocess.run([str(PHP), str(ROOT / 'tests/fixtures/native_reports.php'),
+                                         str(self.root), str(self.config), str(self.root), str(start + now)],
+                                        env={**os.environ, 'TZ': zone}, text=True, capture_output=True,
+                                        check=True, timeout=10)
+                self.assertEqual(result.stderr, '')
+                data = json.loads(result.stdout)
+                widget = data['widget']
+                self.assertEqual(widget['collectedAt'], start + saved)
+                self.assertIs(widget['sampleStale'], stale)
+                self.assertEqual(widget['response'].split(';'), expected + ['123.46 KB'] * 8)
+                self.assertIn(f"</i> {expected[0]} <i class='fa fa-arrow-up'></i> {expected[1]}", data['footer'])
+                self.assertIn(f"<td>{expected[0]}</td><td>{expected[1]}</td>", data['overview'])
+
+        self.config.write_text(self.config.read_text() + 'SaveInterval 1\nUpdateInterval 20\n')
+        traffic, missing = ['12.00 KB', '4.00 KB'], ['—', '—']
+        check(0, 0, -300, traffic)
+        for now in (149, 150, 180, 299):
+            check(now, now - now % 60, 0, traffic)
+        check(300, 300, 0, traffic)
+        check(379, 300, 0, traffic)
+        check(380, 300, 0, missing)
+        check(360, 360, 300, ['0 B', '0 B'], zero=True)
+        check(360, 360, None, missing)
+        check(360, 360, -300, missing)
+        check(360, 360, 600, missing)
+        check(360, 180, 0, traffic, stale=True)
+        check(450, 420, 300, traffic)
+        self.config.write_text(self.config.read_text().replace('SaveInterval 1', 'SaveInterval 2'))
+        check(439, 300, 0, traffic)
+        check(440, 300, 0, missing)
+        # UTC database on a host whose local clock differs from the stored labels.
+        self.config.write_text(self.config.read_text() + 'UseUTC 1\n')
+        check(299, 240, 0, traffic, zone='EST5')
+        check(300, 300, 0, traffic, zone='EST5')
+
     def test_old_samples_and_previous_buckets_pause_thresholds(self):
         self.set_usage(2048)
         self.assertEqual(self.evaluate(), 'exceeded')

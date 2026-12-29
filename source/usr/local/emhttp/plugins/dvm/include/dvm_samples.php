@@ -64,8 +64,14 @@ function dvm_sample_in_period($timestamp, $period, array $policy, $now)
     $label = $labels[$timestamp];
     $civilNow = $now + ($policy['UseUTC'] ? 0 : $policy['offset']);
     if ($period === '5') {
-        $rounded = (int)(floor(($civilNow + 150) / 300) * 300);
-        return $label === gmdate('YmdHi', $rounded);
+        // vnStat labels traffic by the start of its five-minute interval.
+        $start = $civilNow - $civilNow % 300;
+        if ($label === gmdate('YmdHi', $start)) return true;
+
+        // A fresh interface can still be waiting for the first update and save
+        // of the new interval. Only the immediately preceding record qualifies.
+        $grace = $policy['SaveInterval'] * 60 + $policy['UpdateInterval'];
+        return $civilNow - $start < $grace && $label === gmdate('YmdHi', $start - 300);
     }
     if ($period === 'm' || ($period === 'y' && $policy['MonthRotateAffectsYears'])) {
         $civilNow -= ($policy['MonthRotate'] - 1) * 86400;

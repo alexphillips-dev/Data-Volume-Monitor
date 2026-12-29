@@ -319,6 +319,13 @@ new trace. The graph needs a few seconds to draw its first line.
 The five rows show vnStat volumes. Their update time refers to vnStat
 collection, independent of the live graph. The widget refreshes volumes at
 the dashboard interval with a minimum of 30 seconds.
+
+**Last 5 Minutes** shows the current fixed five-minute interval. At rollover,
+the dashboard, overview and five-minute footer can show the immediately
+preceding interval while vnStat saves the first new record. This allowance
+lasts one save interval plus one update interval (80 seconds by default)
+and ends as soon as the new record appears.
+
 The bottom-bar download arrow is green and the upload arrow is blue, with extra
 spacing between the two traffic values. Threshold colors on the values retain
 their normal meaning.
