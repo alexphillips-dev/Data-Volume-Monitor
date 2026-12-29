@@ -70,9 +70,12 @@ Do not force a downgrade or remove the plugin to bypass that result.
 - [ ] Enable the service on the intended interface and confirm collection starts.
 - [ ] Check the overview, footer, and dashboard against native vnStat output.
   Allow time for a new database to acquire period records.
-- [ ] Hard-refresh the Dashboard. Check the cyan and purple traces against
-  receive and transmit traffic, including idle time. Inspect points by mouse
-  and keyboard. Check the narrow layout, both theme families and reduced motion.
+- [ ] Hard-refresh the Dashboard. Check the solid download and dashed upload
+  traces against traffic, including idle time. Inspect points by mouse and
+  keyboard. Check the narrow layout and reduced motion.
+- [ ] Compare the widget with neighboring tiles on Black, White, Gray and Azure,
+  and with Aurora and Crimson Core enabled individually. Check the header,
+  controls, graph, tooltip, thresholds and allowance after a theme change.
 - [ ] Switch interfaces and check the totals and threshold indicator against
   the overview. Confirm the footer stays on the primary interface and a reload
   restores it in the widget. Check dragging, collapsing and restoring the tile.

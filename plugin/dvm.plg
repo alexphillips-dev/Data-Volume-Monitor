@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.20.05">
+<!ENTITY version   "2026.12.28.01">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.20.05-x86_64-1">
-<!ENTITY plgMD5    "2d39fe311f894208aaff9ea7a8715b81">
+<!ENTITY plgNAME   "dvm-2026.12.28.01-x86_64-1">
+<!ENTITY plgMD5    "28727b4cd6b27b34011771c7d0caf25a">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,9 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.28.01
+- The Dashboard widget follows the active Unraid theme, including custom themes such as Aurora and Crimson Core. The tile, controls and traffic rows now match the rest of the Dashboard.
+- The live graph uses a solid line for downloads and a dashed line for uploads so the two stay distinct even with a single theme accent.
 ###2026.12.20.05
 - Open DVM Configuration Editor, Traffic Analytics and System Health as individual tabs in DVM Settings. The tools now share the settings tab bar and no longer have separate menu entries.
 - Keep editor drafts and analytics selections when switching tabs. Cancel discards only the editor draft and returns to Service. Traffic history refreshes only while visible, and health checks still run on request.

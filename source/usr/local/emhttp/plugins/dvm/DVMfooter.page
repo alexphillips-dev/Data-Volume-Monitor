@@ -118,7 +118,6 @@ $(function()
 $dvm_version = parse_ini_file('/etc/unraid-version')['version'];
 $dvm_legacy = version_compare($dvm_version, '6.12.0-beta6', '<');
 $dvm_responsive = version_compare($dvm_version, '7.1.99', '>');
-$dvm_theme = in_array($display['theme'] ?? '', ['white', 'azure'], true) ? 'light' : 'dark';
 $dvm_periods = ['5' => 'Last 5 Minutes', 'h' => 'Last Hour', 'd' => 'Last Day', 'm' => 'Last Month', 'y' => 'Last Year'];
 $dvm_period = $dvm_periods[$dvm_config_footerformat] ?? 'Last Day';
 $dvm_rows = '';
@@ -186,7 +185,7 @@ if (!$dvm_legacy) {
     $pluginname = 'DVM';
     $dvm_title = $dvm_responsive ? '_(DVM)_' : 'DVM';
     $mytiles[$pluginname]['column2'] = <<<EOT
-<tbody id="tblDVMDash" title="$dvm_title" class="dvm-$dvm_theme">
+<tbody id="tblDVMDash" title="$dvm_title">
     <tr><td class="dvm-top">$dvm_header</td></tr>
     <tr><td class="dvm-bottom">$dvm_body</td></tr>
 </tbody>
@@ -195,7 +194,7 @@ EOT;
 ?>
 <table id="dvm_dashboard" style="display: none;">
 <thead sort=""><tr class="hidden"><td></td><td colspan="3"></td></tr></thead>
-<tbody id="tblDVMDash" sort="" class="sortable dvm-<?=$dvm_theme?>">
+<tbody id="tblDVMDash" sort="" class="sortable">
 <tr><td colspan="5" class="next dvm-top"><?=$dvm_header?></td></tr>
 <tr class="dvm_view"><td colspan="5" class="dvm-bottom"><?=$dvm_body?></td></tr>
 </tbody>

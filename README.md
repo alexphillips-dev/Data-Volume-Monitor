@@ -308,8 +308,9 @@ This leaves the footer, saved settings and alerts unchanged. Collapsing the
 widget shows totals for the configured miniature period, which can be five
 minutes, hour, day, month, or year.
 
-The cyan download and purple upload lines show transfer speeds over the last
-60 seconds. Hover or focus the graph and use the arrow keys to inspect a
+The graph uses the active Dashboard theme. The solid line shows download
+speed and the dashed line shows upload speed over the last 60 seconds.
+Hover or focus the graph and use the arrow keys to inspect a
 sample. The browser calculates rates from Linux byte counters sampled about
 once per second. It keeps samples in memory while the widget is expanded
 and the tab is visible. A pause, interface change or counter reset starts a

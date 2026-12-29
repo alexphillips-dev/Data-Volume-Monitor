@@ -5,7 +5,8 @@ $fixture = tempnam(sys_get_temp_dir(), 'dvm-ui-cache-');
 function autov($path) { global $fixture; return $path . '?v=' . filemtime($fixture); }
 $failures = 0;
 try {
-    foreach (['DVMfooter.page' => ['dvm-poll.js'], 'DVMsettings.page' => ['dvm-poll.js'],
+    foreach (['DVMfooter.page' => ['dvm-poll.js', 'dvm-dashboard.js', 'dvm-dashboard.css'],
+              'DVMsettings.page' => ['dvm-poll.js'],
               'DVMcontrol.page' => ['dvm-poll.js', 'dvm-outcomes.js', 'dvm-settings.js', 'dvm-settings.css',
                                     'dvm-insights.css', 'dvm-analytics.js', 'dvm-health.js']] as $page => $assets) {
         $source = file_get_contents(__DIR__ . '/../source/usr/local/emhttp/plugins/dvm/' . $page);
