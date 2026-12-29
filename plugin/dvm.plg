@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.29.02">
+<!ENTITY version   "2026.12.29.03">
 <!ENTITY launch    "Settings/DVMsettings">
-<!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
+<!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/main">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.29.02-x86_64-1">
-<!ENTITY plgMD5    "b3f6cd924ea4da2008f98faae16e9b04">
+<!ENTITY plgNAME   "dvm-2026.12.29.03-x86_64-1">
+<!ENTITY plgMD5    "b15ae253139c7691033a28a3d6c4a1c6">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,19 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.29.03
+- **Dashboard** — Follow live download and upload rates over 60 seconds. Inspect samples with the pointer or arrow keys and switch interfaces temporarily without changing alerts or the footer. The responsive widget follows the active theme, with solid download and dashed upload lines. Sampling pauses when hidden or collapsed.
+- **Traffic reports** — See collection times and distinguish missing data from zero. Last 5 Minutes stays visible across normal save delays. Open individual reports on demand, keep usable results on refresh errors and see newly generated images after collection. Overview queries now batch interfaces and verify their names.
+- **Traffic Analytics** — Compare equal periods, inspect the daily heatmap, select custom dates and export CSV, JSON or PNG. The chart follows the theme. Last Hour totals and exports follow five-minute boundaries.
+- **Monthly allowance** — Set an optional primary-interface allowance, direction and reset day. Track progress, remaining volume, daily budget and forecasts. Independent warnings never run workload actions. Missing or stale data pauses projections and warnings.
+- **Settings and diagnostics** — Navigate ten tabs by keyboard or touch. Keep edits and selections when switching tabs. Run System Health on demand, preview a sanitized support download and review action outcomes in Diagnostics.
+- **Configuration** — Detect unverified saves, prevent stale editor writes, preserve threshold units and validate their limits. Service settings synchronize while stopped. Restart and Default respect the saved service state. Unchanged settings skip redundant copies and cron reloads.
+- **Automation** — Stale or missing measurements pause transitions and retries. Recheck conditions between actions and defer conflicting recovery across rules. Changing the primary interface or reassigning a secondary slot keeps alarms separate. Retry only the failed or deferred components of the reviewed attempt.
+- **Workload recovery** — Upgrades default to restoring only Docker containers or VM links changed by the same rule this boot. Review Automation Outcomes and Workload recovery if you use different recovery targets. Older attempts without an ID cannot be retried. Check outstanding workload changes manually.
+- **Storage** — Validate SQLite integrity, required schema, vnStat readability and published backup files. Preserve previous history when journals or unexpected destinations block a backup. Check backup time and restore status in Settings. Preserve orphaned SQLite files for recovery.
+- **Cleanup and resets** — Preview and recheck obsolete history before removal. Hourly automatic cleanup requires seven days of observed absence and protects configured interfaces. Both resets require confirmation and stage defaults before replacing settings. Reset All waits for configuration sync before deleting history.
+- **Maintenance** — Reduce repeated traffic, threshold and purge queries. Expand regression coverage and verify installer commands and destinations for both packages. The bundled vnStat version remains 2.14.
+- **Before updating** — Back up settings and history, copy unsaved editor drafts and review manually configured lowercase kB limits. kB means 1000 bytes, while KB and KiB mean 1024. Hard-refresh open Dashboard and Settings pages after updating.
 ###2026.12.29.02
 - Check the vnStat schema and traffic data before accepting a backup or restore. Refuse unexpected flash destinations and incomplete purge settings. Preserve any SQLite companion files for recovery.
 - Stage reset defaults and restore settings on a failed sync. Reset All clears history only after configuration sync. Keep an independent backup before resetting.

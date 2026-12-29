@@ -241,10 +241,10 @@ Transition markers suppress repeat actions for the same interface, direction
 and period. Switching the primary interface starts an independent check.
 Disabled rules and secondary slots assigned to the primary interface do not
 block recovery. An enabled rule awaiting fresh data still blocks recovery
-of its configured stop target. Transition markers are
-temporary, are cleared during service lifecycle operations, and do not provide
-permanent once-only delivery across restarts. Failed actions are reported but
-are not automatically retried on every repeated check.
+of its configured stop target. Ordinary service restarts retain transition
+markers within the current boot. A reboot, a settings reset or removing the
+notification schedule clears them. Review **Automation Outcomes** before
+retrying a failed action. Repeated checks do not automatically retry failures.
 
 **Diagnostics** shows the latest recorded outcome for each rule, including
 the attempt time and Docker, VM, custom-function, and notification results.
