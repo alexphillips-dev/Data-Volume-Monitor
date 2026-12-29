@@ -11,6 +11,10 @@ $report = preg_replace('/^<\?\s*/', '', $report);
 $report = preg_replace('/require_once [^;]+;/', '', $report);
 $report = preg_replace('/\?>\s*$/', '', $report);
 eval('namespace NativeReports; use \\SimpleXMLElement;' . substr($report, 0, strpos($report, 'if(!empty($_GET["mode"]))')));
+function dvm_report_image_path($iface, $period) {
+    global $argv;
+    return $argv[3].'/'.dvm_report_image_name($iface, $period);
+}
 function exec($command, &$output, &$status) {
     global $argv;
     if (!preg_match('/^(vnstat|vnstati) --config \/etc\/vnstat\/vnstat\.conf /', $command, $match)) {

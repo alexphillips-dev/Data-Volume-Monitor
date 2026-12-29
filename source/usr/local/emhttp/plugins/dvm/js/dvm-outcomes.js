@@ -26,7 +26,8 @@
             return typeof rule === 'string' && /^(?:primary-[hdmy]-(?:rx|tx)|secondary-[1-6])$/.test(rule) && rule.indexOf('\n') < 0;
         }
         function allowed(record) {
-            return record.status === 'failed' && record.retryable === true && validRule(record.rule);
+            return record.status === 'failed' && record.retryable === true && validRule(record.rule) &&
+                typeof record.attempt_id === 'string' && record.attempt_id.length === 32 && /^[a-f0-9]+$/.test(record.attempt_id);
         }
         function refresh() { poll.stop(); poll.start(); }
         function render(data) {
@@ -54,7 +55,7 @@
                     if (!root.confirm('Retry the failed actions for ' + record.rule + '? Real workloads, custom functions, and notifications may run. Completed actions will not be repeated.')) return;
                     fresh = false;
                     buttons.forEach(function (item) { item.button.prop('disabled', true); });
-                    root.openBox('/usr/local/emhttp/plugins/dvm/scripts/retry_action ' + record.rule, 'Retry Failed Actions', 600, 600, false);
+                    root.openBox('/usr/local/emhttp/plugins/dvm/scripts/retry_action ' + record.rule + ' ' + record.attempt_id, 'Retry Failed Actions', 600, 600, false);
                 });
                 buttons.push({button:retry, record:record});
                 row.append(root.$('<td>').append(retry));

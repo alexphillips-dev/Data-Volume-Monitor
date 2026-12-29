@@ -35,13 +35,13 @@ class Fixture:
             payload = {"interfaces": []}
         (self.root / "query.json").write_text(json.dumps(payload))
         runner = "<?php\nrequire " + json.dumps(HELPER.as_posix()) + ";\n"
-        runner += "$args = array_slice($argv, 1); $runner = function ($command) { return [file_get_contents(__DIR__.'/query.json'), " + str(query_status) + "]; };\n"
+        runner += "foreach (array_chunk(array_slice($argv, 2), 5) as $args) { $runner = function ($command) { return [file_get_contents(__DIR__.'/query.json'), " + str(query_status) + "]; };\n"
         runner += r'''$backend = function ($command) use ($runner) {
     if (strpos($command, '--showconfig') !== false) return ["SaveInterval 1\nUpdateInterval 20\nMonthRotate 1\nMonthRotateAffectsYears 0\nUseUTC 0", 0];
     return $runner($command);
 };
 '''
-        runner += "$state = dvm_threshold_evaluate($args[0], $args[1], $args[2], $args[3], $args[4], $backend); echo $state; exit(in_array($state, ['error', 'unavailable'], true) ? 3 : 0);\n"
+        runner += "$state = dvm_threshold_evaluate($args[0], $args[1], $args[2], $args[3], $args[4], $backend); echo $state . PHP_EOL; }\n"
         (self.root / "runner.php").write_text(runner)
         script = (ROOT / "source/usr/sbin/dvm-notify").read_text()
         script = script.replace('source /usr/local/emhttp/plugins/dvm/scripts/workload_state || exit 1',
@@ -83,6 +83,10 @@ class Fixture:
         else:
             prefix += f'return {1 if state == "exceeded" else 0}; }}\n'
         self.script = prefix + script
+
+    def retry(self, rule):
+        record = next(x for x in self.outcomes() if x['rule'] == rule)
+        return self.run('--retry', rule, record['attempt_id'])
 
     def run(self, *args):
         return subprocess.run([BASH, '-s', '--', *args], input=self.script.encode(), capture_output=True, timeout=30)
@@ -152,6 +156,19 @@ class ThresholdTests(unittest.TestCase):
         finally:
             fixture.close()
 
+    def test_secondary_reassignment_retires_old_transition(self):
+        f = Fixture('RXLIMITH=-1\nCUSTOM1INTERFACE=eth1\nCUSTOM1LIMIT=1\nCUSTOM1UNIT=B\nCUSTOM1STOP=old\n')
+        self.addCleanup(f.close)
+        f.payload_for('eth1')
+        cfg = f.root/'config'
+        original = cfg.read_text()
+        self.assertEqual(f.run().returncode, 0)
+        cfg.write_text(original + 'CUSTOM1INTERFACE=noiface\n')
+        self.assertEqual(f.run().returncode, 0)
+        cfg.write_text(original + 'CUSTOM1STOP=new\n')
+        self.assertEqual(f.run().returncode, 0)
+        self.assertIn("DOCKER stop new", f.output())
+
     def test_primary_change_does_not_transfer_alarm(self):
         for normal in [False, True]:
             with self.subTest(normal=normal):
@@ -214,7 +231,7 @@ docker() {
         self.assertEqual(state.read_text().strip(), 'running again end')
 
     def test_owned_recovery_requires_same_stopped_instance_and_prior_running_state(self):
-        for initial, manual, expected in [('running', False, True), ('exited', False, False), ('running', True, False)]:
+        for initial, manual, expected in [('running', 'display', True), ('running', False, True), ('exited', False, False), ('running', True, False)]:
             fixture = Fixture(overrides="RESTOREOWNED=enable\nGOODACTIONS=enable\nRXDOCKERHSTART=test\nRXDOCKERHSTOP=test\n")
             self.addCleanup(fixture.close)
             state = fixture.root / 'docker-state'
@@ -231,7 +248,10 @@ docker() {
             fixture.script = fixture.script.replace('#!/bin/bash', mock + '\n#!/bin/bash', 1)
             self.assertEqual(fixture.run().returncode, 0)
             self.assertEqual('DOCKER stopped' in fixture.output(), initial == 'running')
-            if manual:
+            if manual == 'display':
+                cfg = fixture.root / 'config'
+                cfg.write_text(cfg.read_text().replace('FOOTER="enable"', 'FOOTER="disable"'))
+            elif manual:
                 state.write_text('exited another different')
             self.normal_sample(fixture)
             self.assertEqual(fixture.run().returncode, 0)
@@ -374,13 +394,13 @@ class ConcurrencyTests(unittest.TestCase):
             daily = next(row for row in fixture.outcomes() if row['rule'] == 'primary-d-rx')
             self.assertEqual(daily['components']['docker']['status'], 'deferred')
             self.assertTrue(daily['retryable'])
-            self.assertNotEqual(fixture.run('--retry', 'primary-d-rx').returncode, 0)
+            self.assertNotEqual(fixture.retry('primary-d-rx').returncode, 0)
             self.assertNotIn('DOCKER start test', fixture.output())
             payload_path = fixture.root / 'query.json'
             payload = json.loads(payload_path.read_text())
             payload['interfaces'][0]['alert']['limit']['exceeded'] = False
             payload_path.write_text(json.dumps(payload))
-            self.assertEqual(fixture.run('--retry', 'primary-d-rx').returncode, 0)
+            self.assertEqual(fixture.retry('primary-d-rx').returncode, 0)
             self.assertEqual(fixture.output().count('DOCKER start test'), 1)
             self.assertEqual(fixture.output().count('VIRSH domif-setlink vm vnet0 up'), 1)
         finally:
@@ -434,7 +454,14 @@ class VmTests(unittest.TestCase):
             if secondary:
                 fixture.payload_for('eth1')
             if recovery:
-                (fixture.root / ('tmp/dvm1_eth1_h_bad_rx_notified' if secondary else 'tmp/dvm_h_bad_rx_notified')).write_text('eth1' if secondary else 'eth0')
+                if secondary:
+                    payload = fixture.root / 'query.json'
+                    original = payload.read_text()
+                    payload.write_text(original.replace('"exceeded": false', '"exceeded": true').replace('"used_bytes": 0', '"used_bytes": 2'))
+                    fixture.run()
+                    payload.write_text(original)
+                else:
+                    (fixture.root / 'tmp/dvm_h_bad_rx_notified').write_text('eth0')
             try:
                 fixture.run()
                 self.assertIn('VIRSH domif-setlink test vnet0 ' + ('up' if recovery else 'down'), fixture.output())
@@ -537,7 +564,7 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(record['phase'], 'started')
             self.assertFalse(fixture.outcomes()[0]['retryable'])
             fixture.run()
-            self.assertNotEqual(fixture.run('--retry', 'primary-h-rx').returncode, 0)
+            self.assertNotEqual(fixture.retry('primary-h-rx').returncode, 0)
             self.assertEqual(fixture.output().count('DOCKER stop test'), 1)
         finally:
             fixture.close()
@@ -552,8 +579,22 @@ class OutcomeTests(unittest.TestCase):
         finally:
             fixture.close()
 
+    def test_state_change_during_docker_cancels_later_components(self):
+        fixture = Fixture(overrides='RXDOCKERHSTOP=test\nRXVMHSTOP=guest\n')
+        self.addCleanup(fixture.close)
+        payload = fixture.root / 'query.json'
+        old = payload.read_text()
+        ThresholdTests.normal_sample(fixture)
+        payload.rename(fixture.root/'normal')
+        payload.write_text(old)
+        fixture.script = fixture.script.replace('docker() { printf', f'docker() {{ cp "{fixture.root}/normal" "{payload}"; printf')
+        self.assertNotEqual(fixture.run().returncode, 0)
+        self.assertEqual(fixture.output().strip(), 'DOCKER stop test')
+        record = fixture.outcomes()[0]['components']
+        self.assertEqual([record[key]['code'] for key in ['docker','vm','custom','notification']], [0,75,75,75])
+
     def test_script_replaced_during_slow_workload_is_not_sourced(self):
-        fixture = Fixture(overrides='RXDOCKERHSTOP=test\n', slow=True)
+        fixture = Fixture(overrides='RXDOCKERHSTOP=test\nRXVMHSTOP=guest\n', slow=True)
         actions = fixture.root / 'absent'
         actions.write_text('hour_rx_reached() { echo ORIGINAL >> "$RECORD"; }\n')
         try:
@@ -565,6 +606,8 @@ class OutcomeTests(unittest.TestCase):
                 self.assertIn('DOCKER', fixture.output())
                 actions.write_text('echo REPLACED-TOP-LEVEL >> "$RECORD"\nhour_rx_reached() { echo REPLACED-FUNCTION >> "$RECORD"; }\n')
                 result = future.result()
+            self.assertNotIn('VIRSH', fixture.output())
+            self.assertNotIn('NOTIFY', fixture.output())
             self.assertNotIn('REPLACED', fixture.output())
             self.assertNotIn('ORIGINAL', fixture.output())
             self.assertNotEqual(result.returncode, 0)
@@ -602,12 +645,23 @@ class OutcomeTests(unittest.TestCase):
         finally:
             fixture.close()
 
+    def test_retry_requires_reviewed_attempt(self):
+        f = Fixture('GOODACTIONS=enable\nRXDOCKERHSTOP=test\nRXDOCKERHSTART=test\n', docker_status=1)
+        self.addCleanup(f.close)
+        self.assertNotEqual(f.run().returncode, 0)
+        token = f.outcomes()[0]['attempt_id']
+        ThresholdTests.normal_sample(f)
+        self.assertNotEqual(f.run().returncode, 0)
+        self.assertNotEqual(token, f.outcomes()[0]['attempt_id'])
+        self.assertNotEqual(f.run('--retry','primary-h-rx',token).returncode, 0)
+        self.assertEqual(f.output().count('DOCKER start test'), 1)
+
     def test_notification_only_retry_skips_successful_workloads(self):
         fixture = Fixture(overrides='RXDOCKERHSTOP=test\n', notification_status=1)
         try:
             fixture.run()
             fixture.script = fixture.script.replace('return 1; }\ndocker()', 'return 0; }\ndocker()')
-            result = fixture.run('--retry', 'primary-h-rx')
+            result = fixture.retry('primary-h-rx')
             self.assertEqual(result.returncode, 0)
             self.assertEqual(fixture.output().count('DOCKER stop test'), 1)
             self.assertEqual(fixture.output().count('NOTIFY'), 2)
@@ -620,7 +674,7 @@ class OutcomeTests(unittest.TestCase):
         try:
             fixture.run()
             fixture.script = fixture.script.replace('return 1; }\nvirsh()', 'return 0; }\nvirsh()')
-            self.assertEqual(fixture.run('--retry', 'secondary-6').returncode, 0)
+            self.assertEqual(fixture.retry('secondary-6').returncode, 0)
             record = json.loads((fixture.root / 'outcomes/secondary-6.json').read_text())
             self.assertEqual(record['status'], 'success')
             self.assertEqual(record['attempts'], 2)
@@ -645,7 +699,7 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(fixture.outcomes()[0]['status'], 'running')
             self.assertFalse(fixture.outcomes()[0]['retryable'])
             fixture.run()
-            self.assertNotEqual(fixture.run('--retry', 'primary-h-rx').returncode, 0)
+            self.assertNotEqual(fixture.retry('primary-h-rx').returncode, 0)
             self.assertEqual(fixture.output().count('DOCKER stop test'), 1)
         finally:
             if process.poll() is None:
@@ -682,7 +736,7 @@ class OutcomeTests(unittest.TestCase):
         try:
             fixture.run()
             fixture.script = fixture.script.replace('return 1; }\nvirsh()', 'return 0; }\nvirsh()')
-            result = fixture.run('--retry', 'primary-h-rx')
+            result = fixture.retry('primary-h-rx')
             self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
             record = json.loads((fixture.root / 'outcomes/primary-h-rx.json').read_text())
             self.assertEqual(record['status'], 'success')
@@ -700,7 +754,7 @@ class OutcomeTests(unittest.TestCase):
                 fixture.run()
                 with (fixture.root / target).open('a') as output:
                     output.write('\n# changed after failure\n')
-                result = fixture.run('--retry', 'primary-h-rx')
+                result = fixture.retry('primary-h-rx')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(fixture.output().count('DOCKER stop test'), 1)
             finally:
@@ -714,7 +768,7 @@ class OutcomeTests(unittest.TestCase):
             data = json.loads(path.read_text())
             data['interfaces'][0]['alert']['limit']['exceeded'] = False
             path.write_text(json.dumps(data))
-            result = fixture.run('--retry', 'primary-h-rx')
+            result = fixture.retry('primary-h-rx')
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(fixture.output().count('DOCKER stop test'), 1)
         finally:

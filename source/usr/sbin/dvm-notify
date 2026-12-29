@@ -21,10 +21,11 @@ case "${1:-}" in
     '') [ "$#" -eq 0 ] || exit 2 ;;
     --dry-run) [ "$#" -eq 1 ] || exit 2; DRY_RUN=1 ;;
     --retry)
-        [ "$#" -eq 2 ] && [[ "$2" =~ ^(primary-[hdmy]-(rx|tx)|secondary-[1-6])$ ]] || exit 2
+        [ "$#" -eq 3 ] && [[ "$3" =~ ^[a-f0-9]{32}$ ]] && [[ "$2" =~ ^(primary-[hdmy]-(rx|tx)|secondary-[1-6])$ ]] || exit 2
         RETRY_RULE="$2"
+        RETRY_ATTEMPT="$3"
         ;;
-    *) echo "Usage: dvm-notify [--dry-run | --retry RULE]"; exit 2 ;;
+    *) echo "Usage: dvm-notify [--dry-run | --retry RULE ATTEMPT]"; exit 2 ;;
 esac
 CONFIG="/etc/vnstat/dvm.cfg"
 ACTIONS="/etc/vnstat/dvm-user-actions.sh"
@@ -58,12 +59,19 @@ fi
 
 # Bind the loaded configuration and user-script version to each outcome.
 # A changed snapshot rejects retry even if the new target happens to look similar.
-CONFIG_VERSION=$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS") || exit 1
+versions=$(php "$OUTCOMES" versions "$CONFIG" "$ACTIONS") || exit 1
+read -r CONFIG_VERSION OWNERSHIP_VERSION CONFIG_HASH ACTIONS_HASH <<< "$versions" || exit 1
+dvm_matches() {
+    local script="${1:-$ACTIONS}" config_hash action_hash=missing
+    config_hash=$(sha256sum < "$CONFIG") || return 1
+    if [ -f "$script" ]; then action_hash=$(sha256sum < "$script") || return 1; fi
+    [[ "${config_hash%% *}" = "$CONFIG_HASH" && "${action_hash%% *}" = "$ACTIONS_HASH" ]]
+}
 if ! source "$CONFIG"; then
     echo "Configuration could not be loaded; no actions performed."
     exit 1
 fi
-if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then
+if ! dvm_matches; then
     echo "Configuration changed while reading it; no actions performed."
     exit 1
 fi
@@ -79,7 +87,7 @@ fi
 
 if [ "$DRY_RUN" = 0 ] && [ -z "$RETRY_RULE" ] && [ "$ALLOWNOTIFY" = enable ] && [ "$ALLOWANCE" != 0 ]; then
     snapshot=$(sha256sum < "$CONFIG") || exit 1
-    if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then exit 1; fi
+    if ! dvm_matches; then exit 1; fi
     if ! php /usr/local/emhttp/plugins/dvm/include/dvm_allowance_notify.php "${snapshot%% *}"; then
         echo "Allowance check unavailable or warning delivery failed."
         RUN_EXIT=1
@@ -102,11 +110,16 @@ dvm_measure_rule() {
         RULE_RESULTS[$rule]=ineligible
         return
     fi
-    if [ -e "/sys/class/net/$iface" ]; then
-        if ! result=$(php "$THRESHOLD" "$iface" "$period" "$limit" "$unit" "$mode") && [ "$result" != unavailable ]; then
-            result=error
+    if [ "$collect" = yes ]; then
+        if [ -e "/sys/class/net/$iface" ]; then
+            positions[$rule]=${#arguments[@]}
+            arguments+=("$iface" "$period" "$limit" "$unit" "$mode")
         fi
-        if [[ "$result" != normal && "$result" != exceeded && "$result" != unavailable ]]; then result=error; fi
+        return 0
+    fi
+    if [[ -v "positions[$rule]" ]]; then
+        result=${states[positions[$rule]/5]:-error}
+        case "$result" in normal|exceeded|unavailable) ;; *) result=error ;; esac
     fi
     RULE_RESULTS[$rule]=$result
     # Unknown results from an applicable stop rule also block recovery until a
@@ -120,7 +133,7 @@ dvm_measure_rule() {
 # Return failure for a failed query, no interfaces, or any failed link change.
 dvm_set_vm_links() {
     local vm="$1" state="$2" alarm="$3" monitored="$4"
-    local listing interfaces interface result=0
+    local listing interfaces interface link_status=0
     if ! listing=$(virsh domiflist "$vm" 2>&1); then
         echo "(${alarm})[${monitored}] DVM: VM interface query failed for '${vm}': ${listing}" | logger -t "dvm-notify"
         return 1
@@ -133,16 +146,18 @@ dvm_set_vm_links() {
     while IFS= read -r interface; do
         if [ -z "$interface" ] || [ ! -e "/sys/class/net/${interface}" ]; then
             echo "(${alarm})[${monitored}] DVM: VM interface '${interface}' was not found on the system." | logger -t "dvm-notify"
-            result=1
+            link_status=1
             continue
         fi
         echo "(${alarm})[${monitored}] DVM: Setting VM '${vm}' interface '${interface}' ${state}." | logger -t "dvm-notify"
+        dvm_current vm || return 75
+        MEASURED_AT=-1
         virsh domif-setlink "$vm" "$interface" "$state" 2>&1 | logger -t "dvm-notify"
         if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-            result=1
+            link_status=1
         fi
     done <<< "$interfaces"
-    return "$result"
+    return "$link_status"
 }
 
 # One transition implementation serves all primary and secondary rules.
@@ -153,6 +168,10 @@ dvm_process_rule() {
     local retry_codes component_code final_status=0 description notify_kind notify_subject
     local period_name period_title direction
     local receipt="$STATE_ROOT/$rule" OWNED_RESULT
+    local marker_value="$iface"
+    if [ "$alarm" != 0 ]; then
+        printf -v marker_value '%q ' "$iface" "$period" "$mode" "$limit" "$unit" "$docker_stop" "$docker_start" "$vm_stop" "$vm_start"
+    fi
     local -a codes=(disabled disabled disabled disabled)
     if [ -n "$RETRY_RULE" ] && [ "$RETRY_RULE" != "$rule" ]; then return 0; fi
     [ -z "$RETRY_RULE" ] || RETRY_HANDLED=1
@@ -179,14 +198,14 @@ dvm_process_rule() {
     case "$period" in h) period_name=hour; period_title=Hour;; d) period_name=day; period_title=Day;; m) period_name=month; period_title=Month;; y) period_name=year; period_title=Year;; esac
     if [ "$mode" == rx ]; then direction=IN; else direction=OUT; fi
     if [ "$result" == exceeded ]; then
-        [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$iface" ]] || transition=yes
+        [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$marker_value" ]] || transition=yes
         actions="$BADACTIONS"; notifications="$BADNOTIFY"
         docker_target="$docker_stop"; vm_target="$vm_stop"; custom_function="$bad_function"
         docker_operation=stop; vm_operation=down; verb=stopped; vm_verb=disconnected
         description="The per ${period_name} ${direction}-bound data volume was exceeded."
         notify_kind=alert; notify_subject="Alert ${SUBJECT} (${iface}): ${period_title} ${mode^^}"
     else
-        if [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$iface" ]]; then
+        if [[ -f "$marker" && ! -L "$marker" && "$(<"$marker")" == "$marker_value" ]]; then
             transition=yes
         elif [ "$DRY_RUN" -eq 0 ] && [ -z "$RETRY_RULE" ]; then
             rm -f -- "$marker" || return 1
@@ -221,7 +240,7 @@ dvm_process_rule() {
         return 0
     fi
     if [ -n "$RETRY_RULE" ]; then
-        if ! retry_codes=$(php "$OUTCOMES" retry "$rule" "$CONFIG_VERSION" "$result"); then
+        if ! retry_codes=$(php "$OUTCOMES" retry "$rule" "$CONFIG_VERSION" "$result" "$RETRY_ATTEMPT"); then
             echo "Retry rejected: no current matching failed attempt."
             return 1
         fi
@@ -253,11 +272,11 @@ dvm_process_rule() {
         fi
     fi
     # Revalidate immediately before side effects, still under the notifier lock.
-    if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then
-        echo "Configuration or action script changed; no actions performed."
+    if ! dvm_current rule; then
+        echo "Measurement, service, configuration or action script changed; no actions performed."
         return 1
     fi
-    if ! php "$OUTCOMES" begin "$rule" "$CONFIG_VERSION" "$result" "$iface" "${codes[@]}"; then
+    if ! php "$OUTCOMES" begin "$rule" "$CONFIG_VERSION" "$result" "$iface" "${codes[@]}" "$OWNERSHIP_VERSION"; then
         echo "Unable to record automation attempt; no actions performed."
         return 1
     fi
@@ -266,7 +285,7 @@ dvm_process_rule() {
     if [ "$result" == exceeded ]; then
         local stage
         stage=$(mktemp "$marker.XXXXXX") || return 1
-        if ! printf '%s\n' "$iface" > "$stage" || ! mv -fT -- "$stage" "$marker"; then
+        if ! printf '%s\n' "$marker_value" > "$stage" || ! mv -fT -- "$stage" "$marker"; then
             rm -f -- "$stage"
             return 1
         fi
@@ -274,33 +293,37 @@ dvm_process_rule() {
         rm -f -- "$marker" || return 1
     fi
     if [ "${codes[0]}" == pending ]; then
-        if [ "${RESTOREOWNED:-enable}" = disable ]; then
+        if ! dvm_current docker; then codes[0]=75
+        elif [ "${RESTOREOWNED:-enable}" = disable ]; then
             docker "$docker_operation" "$docker_target" 2>&1 | logger -t dvm-notify
             codes[0]="${PIPESTATUS[0]}"
         else
             dvm_owned_docker "$docker_target" "$docker_operation" "$receipt.docker"
             codes[0]="$OWNED_RESULT"
         fi
+        MEASURED_AT=-1
     fi
     if [ "${codes[1]}" == pending ]; then
-        if [ "${RESTOREOWNED:-enable}" = disable ]; then
-            if dvm_set_vm_links "$vm_target" "$vm_operation" "$alarm" "$iface"; then codes[1]=0; else codes[1]=1; fi
+        if ! dvm_current vm; then codes[1]=75
+        elif [ "${RESTOREOWNED:-enable}" = disable ]; then
+            if dvm_set_vm_links "$vm_target" "$vm_operation" "$alarm" "$iface"; then codes[1]=0; else codes[1]=$?; fi
         else
             dvm_owned_vm "$vm_target" "$vm_operation" "$receipt.vm"
             codes[1]="$OWNED_RESULT"
         fi
+        MEASURED_AT=-1
     fi
     if [ "${codes[2]}" == pending ]; then
         # Docker/VM operations can take time. Revalidate now, and source only a
         # verified private copy so an editor replacement cannot change the code
         # between the fingerprint check and Bash reading the file.
-        if [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" != "$CONFIG_VERSION" ]; then
-            echo "Configuration or custom script changed during workload actions; custom code was not run." | logger -t dvm-notify
-            ACTIONS_LOAD_STATUS=75
+        if ! dvm_current custom; then
+            echo "Automation conditions changed during workload actions; custom code was not run." | logger -t dvm-notify
+            codes[2]=75
         elif [ "$ACTIONS_LOADED" -eq 0 ] && [ -e "$ACTIONS" ]; then
             if ACTIONS_SNAPSHOT=$(mktemp /tmp/dvm-actions.XXXXXX) && cp -- "$ACTIONS" "$ACTIONS_SNAPSHOT" &&
-               [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS_SNAPSHOT")" == "$CONFIG_VERSION" ] &&
-               [ "$(php "$OUTCOMES" digest "$CONFIG" "$ACTIONS")" == "$CONFIG_VERSION" ]; then
+               dvm_matches "$ACTIONS_SNAPSHOT" &&
+               dvm_matches; then
                 if source "$ACTIONS_SNAPSHOT" 9>&-; then :; else ACTIONS_LOAD_STATUS=$?; fi
             else
                 echo "Custom script snapshot could not be verified; custom code was not run." | logger -t dvm-notify
@@ -310,8 +333,11 @@ dvm_process_rule() {
         fi
         if [ "$ACTIONS_LOAD_STATUS" -ne 0 ]; then codes[2]="$ACTIONS_LOAD_STATUS"; fi
         if [ "${codes[2]}" == pending ]; then
-            "$custom_function" "$alarm" "$iface" 9>&- 2>&1 | logger -t dvm-user-actions
-            codes[2]="${PIPESTATUS[0]}"
+            if ! dvm_current custom; then codes[2]=75; else
+                "$custom_function" "$alarm" "$iface" 9>&- 2>&1 | logger -t dvm-user-actions
+                codes[2]="${PIPESTATUS[0]}"
+                MEASURED_AT=-1
+            fi
         fi
     fi
     if [ "${codes[0]}" != disabled ]; then
@@ -331,10 +357,12 @@ dvm_process_rule() {
         else description+=" User actions executed with errors (see SYSLOG)."; fi
     fi
     if [ "${codes[3]}" == pending ]; then
-        "$NOTIFY" -e "Data Volume Monitor" -s "$notify_subject" -d "$description" -i "$notify_kind"
-        codes[3]=$?
+        if ! dvm_current notification; then codes[3]=75; else
+            "$NOTIFY" -e "Data Volume Monitor" -s "$notify_subject" -d "$description" -i "$notify_kind"
+            codes[3]=$?
+        fi
     fi
-    if ! php "$OUTCOMES" finish "$rule" "$CONFIG_VERSION" "$result" "$iface" "${codes[@]}"; then
+    if ! php "$OUTCOMES" finish "$rule" "$CONFIG_VERSION" "$result" "$iface" "${codes[@]}" "$OWNERSHIP_VERSION"; then
         echo "Automation ran but outcome recording failed; check the system log before retrying."
         return 1
     fi
@@ -375,12 +403,42 @@ dvm_each_rule() {
         vmstop_var="CUSTOM${slot}VMSTOP"; vmstart_var="CUSTOM${slot}VMSTART"
         case "${!time_var}" in h) human_time=hour;; d) human_time=day;; m) human_time=month;; y) human_time=year;; *) human_time=invalid;; esac
         "$handler" "secondary-${slot}" "$slot" "${!interface_var}" "${!time_var}" "${!mode_var}" "${!limit_var}" "${!unit_var}" \
-            "/tmp/dvm${slot}_${!interface_var}_${!time_var}_bad_${!mode_var}_notified" "${!stop_var}" "${!start_var}" \
+            "/tmp/dvm${slot}_bad_notified" "${!stop_var}" "${!start_var}" \
             "${!vmstop_var}" "${!vmstart_var}" "${human_time}_${!mode_var}_reached" "${human_time}_${!mode_var}_normal_again" || RUN_EXIT=1
     done
 }
 
-dvm_each_rule dvm_measure_rule
+# One PHP process shares sample policy across all eligible native alerts.
+dvm_measure_all() {
+    local -a arguments=() states=()
+    local -A positions=()
+    local collect=yes output
+    DOCKER_HOLDS=()
+    VM_HOLDS=()
+    MEASURED_AT=$SECONDS
+    dvm_each_rule dvm_measure_rule
+    if [ "${#arguments[@]}" -gt 0 ] && output=$(php "$THRESHOLD" --batch "${arguments[@]}"); then
+        mapfile -t states <<< "$output"
+        if (( ${#states[@]} * 5 != ${#arguments[@]} )); then states=(); fi
+    fi
+    collect=no
+    dvm_each_rule dvm_measure_rule
+}
+
+# Called in dvm_process_rule's scope, including inside workload adapters.
+dvm_current() {
+    local component="$1"
+    if (( SECONDS != MEASURED_AT )); then dvm_measure_all; fi
+    [[ "${RULE_RESULTS[$rule]}" == "$result" && -e "/sys/class/net/$iface" ]] || return 1
+    if [ "$result" = normal ]; then
+        if [ "$component" = docker ] && [ -n "${DOCKER_HOLDS[$docker_target]:-}" ]; then return 1; fi
+        if [ "$component" = vm ] && [ -n "${VM_HOLDS[$vm_target]:-}" ]; then return 1; fi
+    fi
+    pgrep -x vnstatd >/dev/null 2>&1 &&
+        dvm_matches
+}
+
+dvm_measure_all
 echo "--- THRESHOLD CHECKS ---"
 dvm_each_rule dvm_process_rule
 if [ -n "$RETRY_RULE" ] && [ "$RETRY_HANDLED" -ne 1 ]; then echo "Retry rule unavailable."; exit 1; fi

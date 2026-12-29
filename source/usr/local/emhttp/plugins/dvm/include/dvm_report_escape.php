@@ -26,3 +26,10 @@ function dvm_report_image_url($iface, $period)
 {
     return '/plugins/dvm/images/'.dvm_report_image_name($iface, $period);
 }
+
+// Settings values are HTML-escaped by dvm_config.php. Decode exactly once
+// at the boundary with backend identifiers and shell arguments.
+function dvm_report_identity($configured)
+{
+    return html_entity_decode($configured, ENT_QUOTES, 'UTF-8');
+}

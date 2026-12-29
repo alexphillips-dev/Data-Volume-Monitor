@@ -109,10 +109,14 @@
         canvas.height = Math.round(h*ratio);
         const ctx = canvas.getContext('2d');
         ctx.scale(ratio,ratio);
-        const dark = document.documentElement.matches('.Theme--black,.Theme--gray') || !!canvas.closest('.dvm-dark');
-        ctx.fillStyle = dark ? '#151c29' : '#f7f9fc';
+        ctx.fillStyle = style.backgroundColor;
         ctx.fillRect(0,0,w,h);
-        const colors = {rx:style.getPropertyValue('--rx'),tx:style.getPropertyValue('--tx'),total:dark?'#65e5bb':'#007860'};
+        const panel = canvas.closest('.dvm-insights');
+        const colors = {
+            rx:getComputedStyle(panel.querySelector('.dvm-cards > div:first-child strong')).color,
+            tx:getComputedStyle(panel.querySelector('.dvm-cards > div:nth-child(2) strong')).color,
+            total:style.color
+        };
         const channels = series === 'both' ? ['rx','tx'] : [series];
         const fields = compare ? ['previous','row'] : ['row'];
         const read = (r,key) => r ? key === 'total' ? sum(r) : r[key] : null;
@@ -124,12 +128,14 @@
         const x = i => left + (w-left-12)*(rows.length === 1 ? .5 : i/(rows.length-1));
         const y = value => bottom - (bottom-18)*value/peak;
         ctx.font = '11px sans-serif';
-        ctx.fillStyle = dark ? '#c2c9dc' : '#435063';
-        ctx.strokeStyle = '#8796b644';
+        ctx.fillStyle = style.color;
+        ctx.strokeStyle = style.color;
         for (let j=0;j<=4;j++) {
             const v = peak*j/4;
             ctx.fillText(bytes(v),5,y(v)+4);
+            ctx.globalAlpha=.25;
             ctx.beginPath(); ctx.moveTo(left,y(v)); ctx.lineTo(w-8,y(v)); ctx.stroke();
+            ctx.globalAlpha=1;
         }
         ctx.fillText(rows[0].label, left-12,h-8);
         if (rows.length > 1 && w>290) {
@@ -154,7 +160,8 @@
         }
         ctx.globalAlpha=1;
         ctx.setLineDash([]);
-        ctx.fillStyle='#8193ab99';
+        ctx.fillStyle=style.color;
+        ctx.globalAlpha=.6;
         ctx.fillRect(x(index),5,1,bottom);
     }
     function mount(panel) {
@@ -195,7 +202,7 @@
                 button.title = label + ' · ' + bytes(sum(row));
                 button.setAttribute('aria-label',button.title);
                 if (!i) button.style.gridColumnStart = String(1+(new Date(date(label)).getUTCDay()+6)%7);
-                if (row) button.style.backgroundColor = 'rgba(22,158,220,' + (.06+.48*sum(row)/peak) + ')';
+                if (row) button.style.backgroundColor = 'color-mix(in srgb, var(--rx) ' + (6+42*sum(row)/peak) + '%, transparent)';
                 button.onclick = () => inspect(i);
                 grid.append(button);
             });
@@ -239,7 +246,7 @@
             if (compare.checked) metric('Previous total', previous.missing ? 'Incomplete' : bytes(previous.total));
             const peak = rows.filter(r=>r.row).reduce((a,b)=>sum(b.row)>sum(a.row)?b:a);
             field('peak').textContent='Peak combined · ' + peak.label + ' · ' + bytes(sum(peak.row));
-            field('legend').textContent=({both:'Blue ↓ Download · Purple ↑ Upload',rx:'↓ Download',tx:'↑ Upload',total:'Combined'})[series.value] +
+            field('legend').innerHTML=({both:'<span class="dvm-download">↓ Download</span> · <span class="dvm-upload">↑ Upload</span>',rx:'↓ Download',tx:'↑ Upload',total:'Combined'})[series.value] +
                 (compare.checked ? ' · Dashed = preceding equal span' : '');
             const body=panel.querySelector('tbody');
             body.replaceChildren();
@@ -289,15 +296,17 @@
             render();
             if (visible()) poll.start();
         }
-        canvas.addEventListener('pointermove', event=>{
+        function pointer(event) {
             const box=canvas.getBoundingClientRect();
             inspect(Math.round((event.clientX-box.left-78)*(rows.length-1)/Math.max(1,box.width-90)));
-        });
-        canvas.addEventListener('keydown', event=>{
+        }
+        function keyboard(event) {
             if (['ArrowLeft','ArrowRight'].includes(event.key)) {
                 event.preventDefault(); inspect(index+(event.key==='ArrowLeft'?-1:1));
             }
-        });
+        }
+        canvas.addEventListener('pointermove',pointer);
+        canvas.addEventListener('keydown',keyboard);
         for (const input of [from,until,series,compare]) input.onchange=render;
         iface.onchange=range.onchange=field('refresh').onclick=refresh;
         field('csv').onclick=()=>download(new Blob([csv(rows)],{type:'text/csv'}),'history.csv');
@@ -312,6 +321,12 @@
             disposed = true;
             cancelAnimationFrame(frame);
             observer.disconnect();
+            themeObserver.disconnect();
+            document.removeEventListener('load',themeLoad,true);
+            canvas.removeEventListener('pointermove',pointer);
+            canvas.removeEventListener('keydown',keyboard);
+            for (const input of [from,until,series,compare,iface,range]) input.onchange=null;
+            for (const key of ['refresh','csv','json','png']) field(key).onclick=null;
             document.removeEventListener('visibilitychange',sync);
             poll.stop();
         }
@@ -321,6 +336,17 @@
             frame = requestAnimationFrame(sync);
         });
         observer.observe(panel);
+        function redraw() {
+            if (visible()) inspect(index);
+        }
+        function themeLoad(event) {
+            if (event.target.tagName === 'LINK') redraw();
+        }
+        const themeObserver = new MutationObserver(redraw);
+        themeObserver.observe(document.documentElement,{attributes:true});
+        themeObserver.observe(document.body,{attributes:true});
+        themeObserver.observe(document.head,{childList:true,subtree:true,attributes:true,characterData:true});
+        document.addEventListener('load',themeLoad,true);
         document.addEventListener('visibilitychange',sync);
         root.DVMAnalytics.dispose=dispose;
         sync();

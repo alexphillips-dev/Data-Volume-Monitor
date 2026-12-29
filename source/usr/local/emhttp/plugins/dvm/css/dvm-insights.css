@@ -1,16 +1,26 @@
 /* Copyright 2026 alexphillips-dev. Licensed under GPL-2.0. */
 .dvm-insights {
-    --rx: #0077aa;
-    --tx: #9231c0;
-    --frame: rgba(130,142,166,.28);
-    --wash: rgba(130,142,166,.075);
+    --rx: var(--brand-orange, var(--link-text-color, currentColor));
+    --tx: var(--text-color, currentColor);
+    --frame: color-mix(in srgb, currentColor 24%, transparent);
+    --wash: color-mix(in srgb, currentColor 6%, transparent);
     padding: 1em 0;
     line-height: 1.5;
 }
-.Theme--gray .dvm-insights, .Theme--black .dvm-insights, .dvm-insights.dvm-dark {
-    --rx: #4acaff;
-    --tx: #d291ff;
+@supports (color: color-mix(in srgb, red 50%, black)) {
+    .dvm-insights {
+        --rx: color-mix(in srgb, var(--brand-orange, var(--link-text-color, currentColor)) 70%, var(--text-color, currentColor));
+    }
 }
+@supports (color: contrast-color(white)) {
+    .dvm-insights {
+        --ink: contrast-color(var(--mild-background-color, Canvas));
+        --tx: color-mix(in srgb, var(--text-color, CanvasText) 65%, var(--ink));
+        --rx: color-mix(in srgb, var(--brand-orange, var(--link-text-color, currentColor)) 70%, var(--ink));
+    }
+}
+.dvm-insights .dvm-download { color: var(--rx); }
+.dvm-insights .dvm-upload { color: var(--tx); }
 .dvm-insights [hidden] { display: none !important; }
 .dvm-insights .dvm-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .8em 1.1em; }
 .dvm-insights .dvm-toolbar label {
@@ -37,7 +47,7 @@
 .dvm-insights .dvm-cards > div:first-child strong { color: var(--rx); }
 .dvm-insights .dvm-cards > div:nth-child(2) strong { color: var(--tx); }
 .dvm-insights progress { display: block; width: 100%; height: 12px; margin: .6em 0; accent-color: var(--rx); }
-.dvm-insights canvas { display: block; width: 100%; height: 245px; cursor: crosshair; margin: 1em 0; }
+.dvm-insights canvas { background-color: var(--mild-background-color, Canvas); color: var(--tx); display: block; width: 100%; height: 245px; cursor: crosshair; margin: 1em 0; }
 .dvm-insights output { font-variant-numeric: tabular-nums; color: inherit; }
 .dvm-insights details { margin-top: 1em; overflow-x: auto; }
 .dvm-insights summary { cursor: pointer; font-weight: bold; }

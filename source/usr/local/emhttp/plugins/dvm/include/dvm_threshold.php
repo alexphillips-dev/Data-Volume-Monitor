@@ -105,6 +105,12 @@ function dvm_threshold_evaluate($iface, $time, $limit, $unit, $mode, $runner = n
 }
 
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    if (($argv[1] ?? '') === '--batch') {
+        $rules = array_slice($argv, 2);
+        if (!$rules || count($rules) % 5 || count($rules) > 70) exit(2);
+        foreach (array_chunk($rules, 5) as $args) echo dvm_threshold_evaluate(...$args) . "\n";
+        exit(0);
+    }
     $state = count($argv) === 6 ? dvm_threshold_evaluate($argv[1], $argv[2], $argv[3], $argv[4], $argv[5]) : 'error';
     echo $state . "\n";
     exit(in_array($state, ['error', 'unavailable'], true) ? 3 : 0);

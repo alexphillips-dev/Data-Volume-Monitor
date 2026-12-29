@@ -42,7 +42,6 @@
                         status.textContent = 'Image unavailable';
                     }
                 };
-                image.src += '?v=' + encodeURIComponent(stamp);
             }
             status.textContent = '';
             cell.rendered = stamp;

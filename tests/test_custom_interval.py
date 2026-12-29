@@ -11,12 +11,12 @@ BASH = r"C:\Program Files\Git\bin\bash.exe" if __import__("os").name == "nt" els
 class CustomIntervalTests(unittest.TestCase):
     def test_45_minute_schedule_has_no_15_minute_gap(self):
         rc = (ROOT / "source/etc/rc.d/rc.vnstat").read_text()
-        branch = rc.split('elif [ "$CRONINT" == "45min" ]; then', 1)[1].split('elif [ "$CRONINT" == "60min" ]; then', 1)[0]
+        branch = rc[rc.index('custom_schedule() {'):rc.index('write_config() {')]
         with tempfile.TemporaryDirectory(prefix="dvm-interval-test-") as folder:
             cron = Path(folder) / "custom.cron"
             cron.write_bytes((ROOT / "source/usr/local/emhttp/plugins/dvm/misc/dvm-custom-alarms.cron").read_bytes())
-            branch = branch.replace('/boot/config/plugins/dynamix/dvm-custom-alarms.cron', '"' + cron.as_posix() + '"')
-            result = subprocess.run([BASH], input="sleep() { :; }\n" + branch, text=True, capture_output=True)
+            branch += '\nCRONINT=45min\ncustom_schedule > "' + cron.as_posix() + '"\n'
+            result = subprocess.run([BASH], input=branch, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             line = next(line for line in cron.read_text().splitlines() if line and not line.startswith('#'))
             runs = []

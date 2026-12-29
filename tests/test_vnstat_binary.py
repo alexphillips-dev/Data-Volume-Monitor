@@ -229,6 +229,46 @@ sqlite3() {{ '{sys.executable}' '{sql}' "$4" "$5"; }}
         self.assertFalse(self.db.exists())
         self.assertEqual((self.root / 'status/restore-status').read_text().strip(), 'failed')
 
+    def test_schema_loss_never_replaces_backups(self):
+        run, flash, _ = self.storage_runner()
+        for _ in range(2):
+            self.assertEqual(run('backup_db').returncode, 0)
+        before = {p.name:p.read_bytes() for p in flash.iterdir()}
+        for table in ['day', 'hour', 'fiveminute', 'month', 'year', 'top']:
+            with self.subTest(table=table):
+                with sqlite3.connect(self.db) as db:
+                    db.execute(f'ALTER TABLE {table} RENAME TO missing')
+                db.close()
+                try:
+                    self.assertNotEqual(run('backup_db').returncode, 0)
+                    self.assertNotEqual(run('backup_db').returncode, 0)
+                    self.assertIn('database=failed', run('health_check').stdout)
+                    self.assertEqual(before, {p.name:p.read_bytes() for p in flash.iterdir()})
+                finally:
+                    with sqlite3.connect(self.db) as db:
+                        db.execute(f'ALTER TABLE missing RENAME TO {table}')
+                    db.close()
+
+    def test_unsafe_flash_destinations(self):
+        run, flash, _ = self.storage_runner()
+        for name in ['vnstat.db','vnstat.db.path','vnstat.previous.tar','vnstat.db-wal','vnstat.db-shm','vnstat.db-journal']:
+            with self.subTest(name=name):
+                destination = flash/name
+                if name.startswith('vnstat.db-'):
+                    destination.write_bytes(b'orphan')
+                else:
+                    destination.mkdir()
+                try:
+                    self.assertNotEqual(run('backup_db').returncode, 0)
+                    self.assertEqual(list(flash.iterdir()), [destination])
+                    if destination.is_dir(): self.assertFalse(list(destination.iterdir()))
+                    else: self.assertEqual(destination.read_bytes(), b'orphan')
+                finally:
+                    if destination.is_dir():
+                        for child in destination.iterdir(): child.unlink()
+                        destination.rmdir()
+                    else: destination.unlink()
+
     def test_interrupted_transaction_and_orphaned_journals(self):
         run, flash, _ = self.storage_runner()
         with sqlite3.connect(self.db) as db:
@@ -278,7 +318,8 @@ os._exit(0)
     def test_purge_revalidates_preview_and_reports_partial_results(self):
         plugin = ROOT / 'source/usr/local/emhttp/plugins/dvm'
         config = self.root / 'dvm.cfg'
-        config.write_text('PRIMARY="lo"\nCUSTOM1INTERFACE="protected0"\n')
+        config.write_text((plugin / 'default.cfg').read_text().replace('PRIMARY="eth0"', 'PRIMARY="lo"')
+                          .replace('CUSTOM1INTERFACE="noiface"', 'CUSTOM1INTERFACE="protected0"'))
         for name in ['old0', 'protected0', 'failed0']:
             self.command('vnstat', '--add', '--force', '-i', name, check=True)
         network = self.root / 'net'
@@ -310,11 +351,16 @@ exec '{self.root / 'vnstat'}' "$@"
 
         def preview():
             code = f'require {json.dumps(str(includes / "dvm_purge.php"))}; echo json_encode(dvm_purge_preview());'
-            return json.loads(subprocess.check_output([str(PHP), '-r', code], env=env, text=True, timeout=10))
+            return json.loads(subprocess.check_output([str(PHP), '-r', code], env=env, text=True, stderr=subprocess.PIPE, timeout=10))
 
         def apply(token):
             return subprocess.run([str(PHP), str(clean), token], env=env, text=True, capture_output=True, timeout=10)
 
+        saved = config.read_text()
+        config.write_text('')
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview()
+        config.write_text(saved)
         plan = preview()
         self.assertEqual(plan['interfaces'], ['failed0', 'old0'])
         (network / 'old0').touch()
@@ -351,6 +397,7 @@ exec '{self.root / 'vnstat'}' "$@"
         self.set_usage(1000)
         with sqlite3.connect(self.db) as db:
             db.execute("INSERT INTO fiveminute(interface,date,rx,tx) VALUES(1,datetime('now'),1000,1000)")
+            db.execute("UPDATE interface SET created=datetime('now','localtime','-2 days'), updated=datetime('now','localtime')")
         images = self.root / 'images'
         images.mkdir()
         result = subprocess.run([str(PHP), str(ROOT / 'tests/fixtures/native_reports.php'),
@@ -374,6 +421,15 @@ exec '{self.root / 'vnstat'}' "$@"
                         self.assertEqual(len(record['response'].split(';')), 10)
         self.assertEqual(len(list(images.glob('*.png'))), 6)
         self.assertTrue(all(path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n') for path in images.iterdir()))
+
+        # A second collection inside vnstati's old one-minute cache window.
+        previous = next(images.glob('*_h.png')).read_bytes()
+        with sqlite3.connect(self.db) as db:
+            db.execute('UPDATE hour SET rx=1234567890')
+        again = subprocess.run(result.args, text=True, capture_output=True, timeout=20, check=True)
+        self.assertEqual(again.stderr, '')
+        self.assertNotEqual(previous, next(images.glob('*_h.png')).read_bytes())
+        self.assertNotEqual(results['images']['report']['response'], json.loads(again.stdout)['images']['report']['response'])
 
     def test_212_database_history_survives_upgrade(self):
         old = self.root / 'old'

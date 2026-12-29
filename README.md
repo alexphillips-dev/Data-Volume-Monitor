@@ -257,7 +257,10 @@ target workloads and syslog. Retry checks the current configuration, custom
 script contents, and fresh threshold state, and runs only failed or deferred
 components. Changed settings, changed threshold state, successful or
 incomplete attempts, and unavailable measurements cannot be retried from an old
-record. A retry is a real workload operation and requires confirmation.
+record. Each confirmation is bound to the specific attempt shown. A newer
+failure for the same rule requires a fresh review. Pre-upgrade records without
+an attempt ID remain visible but cannot be retried. A retry operates on real
+workloads and requires confirmation.
 
 Under **Diagnostics**, **Service Check** previews workload operations and identifies blocking rules
 without executing actions, sourcing the user
@@ -289,9 +292,16 @@ the change. If usage exceeds the limit again before a failed or deferred
 recovery succeeds, DVM keeps the proof for the next recovery and rechecks
 the workload identity before acting.
 
-Proof is local to this boot and bound to the settings and action script. Changes
-to either file, loss of transition markers during a restart or actions taken by
-older versions can require manual recovery. Avoid concurrent manual changes.
+Proof is local to this boot. Ordinary service restarts and changes to display
+options preserve it. Other settings changes, an edited action script or changes
+made by an older plugin can require manual recovery. Avoid concurrent manual
+changes. Secondary alarms track one assignment per slot. Disabling or reassigning
+a slot retires its previous transition when the notifier processes the change.
+
+DVM rechecks the running service, interface and settings before each action.
+After workload operations, it refreshes measurements before proceeding. If the
+conditions change, review the recorded outcomes before retrying. A completed
+operation is not undone when a later component fails.
 An up/down cycle on the same VM link can leave an identical observed state.
 **Legacy** recovery permits a separate start target or a previously stopped
 workload. Select it only if that is intentional. User functions remain independent.
@@ -471,7 +481,10 @@ Unavailable measurements must never be interpreted as an exceeded limit.
 
 Applying Service settings synchronizes the saved configuration and shutdown
 hook even when DVM is stopped. Restart requires an enabled service. Default
-applies the saved default service state.
+applies the saved default service state. Settings shows a warning after a save
+that DVM could not verify. Check the saved values, runtime service state and
+system log before retrying. Applying unchanged settings skips redundant file
+replacements and cron reloads.
 When persistence is enabled, DVM installs and verifies its own marked shutdown hook.
 It supports shell-script layouts without relying on a particular host comment,
 preserves unrelated host content, and reports an error if the hook cannot be
@@ -491,7 +504,10 @@ files for recovery with the database they belong to. After isolating the
 entire old file set, retry with a clear destination and an independent backup.
 
 New backups bind their source path to a checksum. The host's `sqlite3` command
-checks database integrity and vnStat checks readability. Before publishing a new backup,
+checks integrity and required columns. vnStat checks the interface list and
+reads traffic from populated databases. Backup stops if the flash destination
+has SQLite companions, a link or an unexpected directory. Preserve these
+files before investigating. Before publishing a new backup,
 the previous valid generation is retained as one archive. Restoration tries the
 current backup first and then the retained generation; each must match the
 configured path and pass checksum and database validation. An invalid current backup cannot replace a
@@ -578,7 +594,16 @@ recreation can leave useful historical records.
 At custom locations, Reset All/uninstall remove known database files while
 leaving directories outside plugin-owned configuration folders in place.
 Plugin-owned configuration directories are themselves subject to cleanup.
-Reset Config retains extra supported files while replacing managed defaults.
+Both resets replace managed defaults and preserve unrelated helper files.
+They stage defaults and save recovery copies before stopping DVM. If applying
+defaults fails, DVM attempts to restore the settings and leaves the service
+stopped. Check the command output for a retained recovery directory. Reset All
+deletes history only after configuration sync succeeds. Keep an independent
+backup because a power loss or a failure during deletion can interrupt a reset.
+
+Purge requires readable settings with a primary selection and all six secondary
+selections. If settings are incomplete, review and save the interface selections
+before creating a new preview.
 
 Use **Service Check** for diagnostics. Use **Test Configured Actions** only when
 ready for real notifications, Docker operations, VM link changes, and user

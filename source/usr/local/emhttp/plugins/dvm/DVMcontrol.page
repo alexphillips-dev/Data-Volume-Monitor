@@ -34,6 +34,9 @@ $dvm_interface_inventory = dvm_inventory_query("find /sys/class/net/ -maxdepth 1
 $dvm_docker_inventory = dvm_inventory_query("docker ps --format '{{.Names}}' --all 2>/dev/null");
 $dvm_vm_inventory = dvm_inventory_query("virsh list --name --all 2>/dev/null");
 $dvm_inventory_messages = [];
+if (is_file('/var/run/dvm/apply-pending')) {
+    $dvm_inventory_messages[] = 'The last Settings save has not been verified. Check the saved values, service state and system log before applying again.';
+}
 foreach (['Network interface' => $dvm_interface_inventory, 'Docker' => $dvm_docker_inventory, 'VM' => $dvm_vm_inventory] as $label => $inventory) {
     if ($inventory['status'] === 'error') {
         $dvm_inventory_messages[] = $label.' inventory could not be loaded. Existing selections are retained; refresh after checking the service.';
@@ -45,9 +48,8 @@ foreach (['Network interface' => $dvm_interface_inventory, 'Docker' => $dvm_dock
 $dvm_last_backup = @filemtime('/boot/config/plugins/dvm/vnstat.db');
 $dvm_restore_status = trim((string)@file_get_contents('/var/run/dvm/restore-status', false, null, 0, 32));
 
-$custom_iface_string = "{$dvm_config_custom1_interface};{$dvm_config_custom2_interface};{$dvm_config_custom3_interface};{$dvm_config_custom4_interface};{$dvm_config_custom5_interface};{$dvm_config_custom6_interface}";
-$custom_iface_array = explode(";", trim($custom_iface_string)) ?? [];
-$double_primary = in_array($dvm_config_primary,$custom_iface_array);
+$custom_iface_array = [$dvm_config_custom1_interface, $dvm_config_custom2_interface, $dvm_config_custom3_interface, $dvm_config_custom4_interface, $dvm_config_custom5_interface, $dvm_config_custom6_interface];
+$double_primary = in_array($dvm_config_primary, $custom_iface_array, true);
 $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 ?>
@@ -84,6 +86,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 <form markdown="0" id="dvm-settings" name="dvm_settings" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
+    <input type="hidden" name="#include" value="plugins/dvm/include/dvm_validate_limits.php">
     <input type="hidden" id="command" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/apply_service" />
 
     <dl>
@@ -171,6 +174,7 @@ $dvm_panel_dir = '/usr/local/emhttp/plugins/dvm/include';
 
 <form markdown="0" id="dvm-display" name="dvm_display" method="POST" action="/update.php" target="progressFrame">
     <input type="hidden" name="#file" value="dvm/dvm.cfg">
+    <input type="hidden" name="#include" value="plugins/dvm/include/dvm_validate_limits.php">
     <input type="hidden" id="command2" name="#command" value="/usr/local/emhttp/plugins/dvm/scripts/write_config" />
 
     <div id="dvm-panel-display" data-dvm-tab="Interfaces &amp; Display">

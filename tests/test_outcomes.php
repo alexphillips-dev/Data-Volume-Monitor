@@ -27,7 +27,7 @@ try {
     outcome_check($failed, 'Partial positive write must fail');
     outcome_check(file_get_contents($path) === $before, 'Partial write must preserve previous record');
     outcome_check(count(glob($root . '/outcomes/.attempt-*')) === 0, 'Failed stage must be removed');
-    outcome_check(dvm_outcome_retry('primary-h-rx', $digest, 'exceeded') === [1, 'disabled', 0, 0], 'Retry only exposes recorded failed components');
+    outcome_check(dvm_outcome_retry('primary-h-rx', $digest, 'exceeded', $record['attempt_id']) === [1, 'disabled', 0, 0], 'Retry only exposes recorded failed components');
     foreach (['../x', 'secondary-7', 'primary-h-rx;echo'] as $token) {
         outcome_check(dvm_outcome_read($token) === null, 'Invalid tokens rejected');
     }

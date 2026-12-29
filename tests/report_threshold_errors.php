@@ -1,5 +1,6 @@
 <?php
 namespace ReportThresholdTest;
+require_once __DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_report_escape.php';
 $source = file_get_contents(__DIR__.'/../source/usr/local/emhttp/plugins/dvm/include/dvm_report.php');
 $start = strpos($source, 'function dvm_checkAgainstLimits(');
 $end = strpos($source, 'function dvm_get_primary_metrics()', $start);

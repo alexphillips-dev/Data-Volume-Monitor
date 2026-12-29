@@ -3,23 +3,28 @@
 require_once __DIR__.'/dvm_config_guard.php';
 require_once __DIR__.'/dvm_samples.php';
 
-function dvm_purge_snapshot()
+function dvm_purge_snapshot($target = null)
 {
     $config = @parse_ini_file('/boot/config/plugins/dvm/dvm.cfg', false, INI_SCANNER_RAW);
-    if ($config === false) throw new RuntimeException('DVM settings are unavailable.');
-    $protected = [$config['PRIMARY'] ?? 'eth0'];
-    for ($slot = 1; $slot <= 6; $slot++) {
-        $protected[] = $config['CUSTOM'.$slot.'INTERFACE'] ?? 'noiface';
+    $protected = [];
+    for ($slot = 0; $slot <= 6; $slot++) {
+        $name = $config[$slot ? 'CUSTOM'.$slot.'INTERFACE' : 'PRIMARY'] ?? null;
+        if (!is_string($name) || !preg_match('/^[^\x00-\x20\/]{1,15}$/D', $name) || $name === '.' || $name === '..') {
+            throw new RuntimeException('Incomplete interface settings. Review and save primary and secondary selections before purging.');
+        }
+        $protected[] = $name;
     }
     $path = '/etc/vnstat/vnstat.conf';
-    $effective = dvm_config_effective_paths($path);
-    $database = $effective['DatabaseDir'].'vnstat.db';
+    $configDigest = @hash_file('sha256', $path);
+    if ($configDigest === false) throw new RuntimeException('vnStat settings are unavailable.');
+    static $effective = [];
+    if (!isset($effective[$configDigest])) $effective[$configDigest] = dvm_config_effective_paths($path);
+    $database = $effective[$configDigest]['DatabaseDir'].'vnstat.db';
     clearstatcache(true, $database);
     $stat = @stat($database);
     if (!$stat || !is_file($database)) throw new RuntimeException('Traffic database is unavailable.');
-    $configDigest = @hash_file('sha256', $path);
-    if ($configDigest === false) throw new RuntimeException('vnStat settings are unavailable.');
-    [$json, $status] = dvm_vnstat_query('vnstat --config '.escapeshellarg($path).' --db '.escapeshellarg($database).' --json f 1 2>/dev/null');
+    $selection = $target === null ? '' : ' -i '.escapeshellarg($target);
+    [$json, $status] = dvm_vnstat_query('vnstat --config '.escapeshellarg($path).' --db '.escapeshellarg($database).' --json f 1'.$selection.' 2>/dev/null');
     $data = json_decode($json, true, 32, JSON_BIGINT_AS_STRING);
     if ($status !== 0 || !is_array($data['interfaces'] ?? null)) {
         [$names, $listStatus] = dvm_vnstat_query('vnstat --config '.escapeshellarg($path).' --db '.escapeshellarg($database).' --dbiflist 1 2>/dev/null');
@@ -33,6 +38,7 @@ function dvm_purge_snapshot()
     $candidates = [];
     foreach ($data['interfaces'] as $record) {
         $iface = $record['name'] ?? null;
+        if ($target !== null && $iface !== $target) throw new RuntimeException('Interface identity changed.');
         if (!is_string($iface) || !preg_match('/^[^\x00-\x20\/]{1,15}$/D', $iface) || $iface === '.' || $iface === '..') {
             throw new RuntimeException('vnStat returned an invalid interface identity.');
         }
@@ -120,7 +126,7 @@ function dvm_purge_run($token)
         $results = [];
         foreach ($candidates as $iface => $identity) {
             try {
-                $current = dvm_purge_snapshot();
+                $current = dvm_purge_snapshot((string)$iface);
             } catch (RuntimeException $error) {
                 $results[$iface] = false;
                 continue;
@@ -133,8 +139,13 @@ function dvm_purge_run($token)
             $directory = dirname($snapshot['identity'][0]);
             [, $status] = dvm_vnstat_query('vnstat --config /etc/vnstat/vnstat.conf --dbdir '.escapeshellarg($directory).
                 ' --remove --force -i '.escapeshellarg((string)$iface).' 2>&1');
+            $results[$iface] = $status === 0;
+        }
+        if ($results) {
+            // Verify all removals in one final read. A failed read confirms none.
             [$names, $listStatus] = dvm_vnstat_query('vnstat --config /etc/vnstat/vnstat.conf --db '.escapeshellarg($snapshot['identity'][0]).' --dbiflist 1 2>/dev/null');
-            $results[$iface] = $status === 0 && $listStatus === 0 && !in_array((string)$iface, explode("\n", $names), true);
+            $remaining = array_fill_keys(explode("\n", $names), true);
+            foreach ($results as $iface => $ok) $results[$iface] = $ok && $listStatus === 0 && !isset($remaining[$iface]);
         }
         return $results;
     } finally {

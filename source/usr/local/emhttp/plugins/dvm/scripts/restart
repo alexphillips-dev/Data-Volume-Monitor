@@ -16,4 +16,4 @@ set -o pipefail
 # included in all copies or substantial portions of the Software.
 #
 echo "Restarting DVM services..."
-/etc/rc.d/rc.vnstat apply_service restart 2>&1 | logger -t "dvm-gui"
+/etc/rc.d/rc.vnstat apply_service restart "$@" 2>&1 | logger -t "dvm-gui"

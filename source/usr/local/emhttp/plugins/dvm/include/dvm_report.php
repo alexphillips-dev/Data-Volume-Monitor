@@ -78,50 +78,23 @@ function dvm_getVirtualInterfaceServiceMatches() {
     }
 }
 
+function dvm_net_inventory($filter = '')
+{
+    $paths = shell_exec("find /sys/class/net/ -type l".$filter." 2>/dev/null");
+    return $paths ? array_fill_keys(explode("\n", trim($paths)), true) : [];
+}
+
 function dvm_isPhysicalInterface($string, &$existing_ifaces = null, &$phys_ifaces = null) {
-    try {
-        $phys_ifaces = $phys_ifaces ?? shell_exec("find /sys/class/net/ -type l ! -lname '*/devices/virtual/net/*' 2>/dev/null");
-        $existing_ifaces = $existing_ifaces ?? shell_exec("find /sys/class/net/ -type l 2>/dev/null");
-
-        if($phys_ifaces && $existing_ifaces) {
-
-            $phys_ifaces_array = explode(PHP_EOL, trim($phys_ifaces));
-            $existing_ifaces_array = explode(PHP_EOL, trim($existing_ifaces));
-
-            if(substr($string, 0, 4) == "veth") { return false; }
-            if(!in_array("/sys/class/net/" . $string, $existing_ifaces_array)) {
-                return true; // keep removed interfaces for later removal
-            }
-
-            return in_array("/sys/class/net/" . $string, $phys_ifaces_array);
-        } else {
-            return true;
-        }
-    } catch (\Throwable $t) {
-        error_log($t);
-        return true;
-    } catch (\Exception $e) {
-        error_log($e);
-        return true;
-    }
+    $phys_ifaces = $phys_ifaces ?? dvm_net_inventory(" ! -lname '*/devices/virtual/net/*'");
+    $existing_ifaces = $existing_ifaces ?? dvm_net_inventory();
+    if (!$phys_ifaces || !$existing_ifaces) return true;
+    $path = '/sys/class/net/'.$string;
+    return substr($string, 0, 4) !== 'veth' && (!isset($existing_ifaces[$path]) || isset($phys_ifaces[$path]));
 }
 
 function dvm_isExistingInterface($string, &$existing_ifaces = null) {
-    try {
-        $existing_ifaces = $existing_ifaces ?? shell_exec("find /sys/class/net/ -type l 2>/dev/null");
-        if($existing_ifaces) {
-            $existing_ifaces_array = explode(PHP_EOL, trim($existing_ifaces));
-            return in_array("/sys/class/net/" . $string, $existing_ifaces_array);
-        } else {
-            return true;
-        }
-    } catch (\Throwable $t) {
-        error_log($t);
-        return true;
-    } catch (\Exception $e) {
-        error_log($e);
-        return true;
-    }
+    $existing_ifaces = $existing_ifaces ?? dvm_net_inventory();
+    return !$existing_ifaces || isset($existing_ifaces['/sys/class/net/'.$string]);
 }
 
 // Availability describes the data queries in one response, independently of
@@ -158,7 +131,7 @@ function dvm_report_render_query($command, $expectsText = false)
     }
 }
 
-function dvm_getInterfaces()
+function dvm_getInterfaces(&$existing = null)
 {
     global $dvm_config_vifaces;
     global $dvm_config_oifaces;
@@ -194,42 +167,42 @@ function dvm_getInterfaces()
     return $db_ifaces_array;
 }
 
-function dvm_getXMLforInterface($iface)
+function dvm_report_xml_index($iface = null)
 {
-    $xml = "";
-    $iface = trim($iface);
-
     try {
-        if(!empty($iface) && $iface !== "noiface") {
-            $xml_raw = dvm_report_read_query("vnstat --config /etc/vnstat/vnstat.conf -i ". escapeshellarg($iface) ." --limit 1 --xml 2>/dev/null");
-            if($xml_raw) {
-                if(strpos($xml_raw, "xmlversion") !== false) {
-                    $xml = new SimpleXMLElement($xml_raw);
-                    if (!isset($xml->interface[0]->traffic[0])) {
-                        return dvm_report_query_failed();
-                    }
-                    $policy = dvm_report_sample_policy();
-                    $sample = $policy ? dvm_sample_epoch((string)$xml->interface[0]->updated->timestamp, $policy) : null;
-                    $GLOBALS['dvm_report_samples'][$iface] = [
-                        'collectedAt' => $sample,
-                        'sampleStale' => !$policy || !dvm_sample_fresh($sample, $policy, time())
-                    ];
-                } else {
-                    return dvm_report_query_failed();
-                }
-            } else {
-                return dvm_report_query_failed();
+        $selection = $iface === null ? '' : ' -i '.escapeshellarg($iface);
+        $raw = dvm_report_read_query("vnstat --config /etc/vnstat/vnstat.conf".$selection." --limit 1 --xml 2>/dev/null");
+        if (strpos($raw, 'xmlversion') === false) return [];
+        $xml = new SimpleXMLElement($raw);
+        if ($iface !== null && count($xml->interface) !== 1) return [];
+        $index = [];
+        foreach ($xml->interface as $node) {
+            $name = (string)$node['name'];
+            if ($name === '' || array_key_exists($name, $index) || !isset($node->traffic[0])) {
+                $index[$name] = null;
+                continue;
             }
-        } else {
-            return dvm_report_query_failed();
+            $index[$name] = (object)['interface' => [$node]];
         }
-    } catch (\Throwable $t) {
-        error_log($t);
-        return dvm_report_query_failed();
-    } catch (\Exception $e) {
-        error_log($e);
-        return dvm_report_query_failed();
+        return $index;
+    } catch (\Throwable $error) {
+        return [];
     }
+}
+
+function dvm_getXMLforInterface($iface, $index = null)
+{
+    if ($iface === '' || $iface === 'noiface') return dvm_report_query_failed();
+    $index = $index ?? dvm_report_xml_index($iface);
+    // vnStat can resolve aliases. Only the requested database name is valid.
+    if (!isset($index[$iface])) return dvm_report_query_failed();
+    $xml = $index[$iface];
+    $policy = dvm_report_sample_policy();
+    $sample = $policy ? dvm_sample_epoch((string)$xml->interface[0]->updated->timestamp, $policy) : null;
+    $GLOBALS['dvm_report_samples'][$iface] = [
+        'collectedAt' => $sample,
+        'sampleStale' => !$policy || !dvm_sample_fresh($sample, $policy, time())
+    ];
     return $xml;
 }
 
@@ -290,50 +263,32 @@ function dvm_checkAgainstLimits($iface, $time, $limit, $unit, $mode, $str)
 function dvm_get_primary_metrics()
 {
     global $dvm_config_primary;
-    return dvm_primary_volumes($dvm_config_primary);
+    return dvm_primary_volumes(dvm_report_identity($dvm_config_primary));
 }
 
-function dvm_primary_volumes($dvm_config_primary)
+function dvm_primary_volumes($iface)
 {
-    global $dvm_config_hlimit_rx;
-    global $dvm_config_hunit_rx;
-    global $dvm_config_dlimit_rx;
-    global $dvm_config_dunit_rx;
-    global $dvm_config_mlimit_rx;
-    global $dvm_config_munit_rx;
-    global $dvm_config_ylimit_rx;
-    global $dvm_config_yunit_rx;
-    global $dvm_config_hlimit_tx;
-    global $dvm_config_hunit_tx;
-    global $dvm_config_dlimit_tx;
-    global $dvm_config_dunit_tx;
-    global $dvm_config_mlimit_tx;
-    global $dvm_config_munit_tx;
-    global $dvm_config_ylimit_tx;
-    global $dvm_config_yunit_tx;
+    $xml = dvm_getXMLforInterface($iface);
+    return $xml ? dvm_metric_rows($xml, $iface, true) : false;
+}
 
-    $trafficTotal = [];
-    $xml = dvm_getXMLforInterface($dvm_config_primary);
-
-    if($xml) {
-        $trafficTotal[0][0] = dvm_report_volume($xml, "5", "rx");
-        $trafficTotal[0][1] = dvm_report_volume($xml, "5", "tx");
-
-        $trafficTotal[1][0] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx"));
-        $trafficTotal[1][1] = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx"));
-
-        $trafficTotal[2][0] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx"));
-        $trafficTotal[2][1] = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx"));
-
-        $trafficTotal[3][0] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx"));
-        $trafficTotal[3][1] = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx"));
-
-        $trafficTotal[4][0] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx"));
-        $trafficTotal[4][1] = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx"));
-    } else {
-        return false;
+function dvm_report_image($iface, $period, $args, $target)
+{
+    $path = dvm_report_image_path($iface, $period);
+    $stage = $path.'.'.bin2hex(random_bytes(8)).'.png';
+    try {
+        dvm_report_read_query("vnstati".$args." -c 0 -o ".escapeshellarg($stage).$target);
+        if (@file_get_contents($stage, false, null, 0, 8) !== "\x89PNG\r\n\x1a\n" ||
+            !($hash = hash_file('sha256', $stage)) || !@rename($stage, $path)) {
+            throw new \RuntimeException('Unable to publish traffic image.');
+        }
+        return "<img alt='Traffic report' src='".dvm_report_html(dvm_report_image_url($iface, $period).'?v='.$hash)."'>";
+    } catch (\Throwable $error) {
+        dvm_report_query_failed();
+        return '<em>Traffic image unavailable.</em>';
+    } finally {
+        if (is_file($stage)) unlink($stage);
     }
-    return $trafficTotal;
 }
 
 function dvm_period_detail($iface, $period)
@@ -346,8 +301,7 @@ function dvm_period_detail($iface, $period)
     $target = " -i ".escapeshellarg($iface)." 2>/dev/null";
     $html = '';
     if (in_array($dvm_config_report, ['images', 'both'], true)) {
-        dvm_report_render_query("vnstati".$args." -c 1 -o ".escapeshellarg(dvm_report_image_path($iface, $period)).$target);
-        $html .= "<img alt='Traffic report' src='".dvm_report_html(dvm_report_image_url($iface, $period))."'>";
+        $html .= dvm_report_image($iface, $period, $args, $target);
     }
     if ($dvm_config_report !== 'images') {
         $text = dvm_report_render_query("vnstat".$args.$target, true);
@@ -380,7 +334,7 @@ function dvm_build_report()
                     $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
                 }
             }
-            $returnStr .= $db_iface == $dvm_config_primary && count($db_ifaces_array) > 1
+            $returnStr .= $db_iface === dvm_report_identity($dvm_config_primary) && count($db_ifaces_array) > 1
                 ? "<tr style='border:2px solid;'>" : "<tr>";
             $returnStr .= "<td>".dvm_report_html($db_iface).$matchedService."</td>";
             foreach (['s', '5', 'h', 'd', 'm', 'y'] as $period) {
@@ -398,191 +352,63 @@ function dvm_build_report()
 
 function dvm_build_report_light()
 {
-    global $dvm_config_hlimit_rx;
-    global $dvm_config_hunit_rx;
-    global $dvm_config_dlimit_rx;
-    global $dvm_config_dunit_rx;
-    global $dvm_config_mlimit_rx;
-    global $dvm_config_munit_rx;
-    global $dvm_config_ylimit_rx;
-    global $dvm_config_yunit_rx;
-    global $dvm_config_hlimit_tx;
-    global $dvm_config_hunit_tx;
-    global $dvm_config_dlimit_tx;
-    global $dvm_config_dunit_tx;
-    global $dvm_config_mlimit_tx;
-    global $dvm_config_munit_tx;
-    global $dvm_config_ylimit_tx;
-    global $dvm_config_yunit_tx;
-    global $dvm_config_primary;
-
-    global $dvm_config_custom1_interface;
-    global $dvm_config_custom1_mode;
-    global $dvm_config_custom1_time;
-    global $dvm_config_custom1_limit;
-    global $dvm_config_custom1_unit;
-    global $dvm_config_custom2_interface;
-    global $dvm_config_custom2_mode;
-    global $dvm_config_custom2_time;
-    global $dvm_config_custom2_limit;
-    global $dvm_config_custom2_unit;
-    global $dvm_config_custom3_interface;
-    global $dvm_config_custom3_mode;
-    global $dvm_config_custom3_time;
-    global $dvm_config_custom3_limit;
-    global $dvm_config_custom3_unit;
-    global $dvm_config_custom4_interface;
-    global $dvm_config_custom4_mode;
-    global $dvm_config_custom4_time;
-    global $dvm_config_custom4_limit;
-    global $dvm_config_custom4_unit;
-    global $dvm_config_custom5_interface;
-    global $dvm_config_custom5_mode;
-    global $dvm_config_custom5_time;
-    global $dvm_config_custom5_limit;
-    global $dvm_config_custom5_unit;
-    global $dvm_config_custom6_interface;
-    global $dvm_config_custom6_mode;
-    global $dvm_config_custom6_time;
-    global $dvm_config_custom6_limit;
-    global $dvm_config_custom6_unit;
-
-    global $dvm_config_vifaces;
-    global $dvm_config_match_virts;
-
-    $custom_iface_string = "{$dvm_config_custom1_interface};{$dvm_config_custom2_interface};{$dvm_config_custom3_interface};{$dvm_config_custom4_interface};{$dvm_config_custom5_interface};{$dvm_config_custom6_interface}";
-    $custom_iface_array = explode(";", trim($custom_iface_string)) ?? [];
-
-    $virt_iface_matches = false;
-    if($dvm_config_vifaces == "enable" && $dvm_config_match_virts == "enable") {
-        $virt_iface_matches = dvm_getVirtualInterfaceServiceMatches();
-    }
-
-    $returnStr = "";
-    $db_ifaces_array = dvm_getInterfaces();
-
-    if($db_ifaces_array) {
-        foreach($db_ifaces_array as $db_iface) {
-            $xml = dvm_getXMLforInterface($db_iface);
-
-            if($xml) {
-                if($db_iface == $dvm_config_primary) {
-                    $tmpStr = "";
-
-                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
-                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx")) . "</td>";
-                    $tmpStr .= "<td>". dvm_checkAgainstLimits($db_iface, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx")) . "</td>";
-
-                    if(count($db_ifaces_array) > 1) {
-                        $returnStr .= "<tr style='border:2px solid;'>";
-                    } else {
-                        $returnStr .= "<tr>";
-                    }
-
-                    if(dvm_isExistingInterface($db_iface)) {
-                        $matchedService = "";
-                        if($virt_iface_matches) {
-                            $matchedService = $virt_iface_matches[$db_iface] ?? false;
-                            if($matchedService) {
-                                $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
-                            }
-                        }
-                        if ( strpos ( $tmpStr , "red-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else if ( strpos ( $tmpStr , "dvm-threshold-error" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else if ( strpos ( $tmpStr , "green-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) .  $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        }
-                    } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
-                    }
-                    $returnStr .= $tmpStr;
-                    $returnStr .= "</tr>";
-                } else if (in_array($db_iface,$custom_iface_array)) {
-                    $tmpStr = "";
-                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
-                    $tmpStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
-                    foreach (['h', 'd', 'm', 'y'] as $time) {
-                        foreach (['rx', 'tx'] as $mode) {
-                            $value = dvm_report_volume($xml, $time, $mode);
-                            $tmpStr .= "<td>".dvm_checkCustomLimits($db_iface, $time, $mode, $value)."</td>";
-                        }
-                    }
-
-                    $returnStr .= "<tr>";
-
-                    if(dvm_isExistingInterface($db_iface)) {
-                        $matchedService = "";
-                        if($virt_iface_matches) {
-                            $matchedService = $virt_iface_matches[$db_iface] ?? false;
-                            if($matchedService) {
-                                $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
-                            }
-                        }
-                        if ( strpos ( $tmpStr , "red-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle red-orb' title='Monitored - Limits Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else if ( strpos ( $tmpStr , "dvm-threshold-error" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-exclamation-triangle' title='Threshold status unavailable'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else if ( strpos ( $tmpStr , "green-text" ) !== false ) {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle green-orb' title='Monitored - Limits Not Exceeded'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        } else {
-                            $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>" . dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                        }
-                    } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
-                    }
-                    $returnStr .= $tmpStr;
-                    $returnStr .= "</tr>";
-                } else {
-                    $returnStr .= "<tr>";
-
-                    if(dvm_isExistingInterface($db_iface)) {
-                        $matchedService = "";
-                        if($virt_iface_matches) {
-                            $matchedService = $virt_iface_matches[$db_iface] ?? false;
-                            if($matchedService) {
-                                $matchedService = "<span style='font-size:x-small;color:gray;'> {$matchedService}</span>";
-                            }
-                        }
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-circle dvm-gray-orb' title='Monitored - No Limits'></i>". dvm_report_html($db_iface) . $matchedService . dvm_report_collected_label($db_iface) . "</td>";
-                    } else {
-                        $returnStr .= "<td><i class='dvmorbiconactive fa fa-low-vision' title='Removed or Inactive Interface'></i>" . dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
-                    }
-                    $returnStr .= "<td>". dvm_report_volume($xml, "5", "rx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "5", "tx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "h", "rx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "h", "tx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "d", "rx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "d", "tx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "m", "rx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "m", "tx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "y", "rx") . "</td>";
-                    $returnStr .= "<td>". dvm_report_volume($xml, "y", "tx") . "</td>";
-                    $returnStr .= "</tr>";
-                }
-            } else {
-                $returnStr .= "<tr>";
-                $returnStr .= "<td>". dvm_report_html($db_iface) . dvm_report_collected_label($db_iface) . "</td>";
-                $returnStr .= "<td colspan='10'><i class='dvmorbiconactive fa fa-exclamation-circle' title='Removed or Inactive Interface'></i><em>Error Occured While Querying Network Interface</em></td>";
-                $returnStr .= "</tr>";
-            }
+    global $dvm_config_primary, $dvm_config_vifaces, $dvm_config_match_virts;
+    $primary = dvm_report_identity($dvm_config_primary);
+    $existing = null;
+    $interfaces = dvm_getInterfaces($existing);
+    if (!$interfaces) return "<tr><td colspan='11'><em>Error querying network interfaces</em></td></tr>";
+    $matches = $dvm_config_vifaces === 'enable' && $dvm_config_match_virts === 'enable'
+        ? dvm_getVirtualInterfaceServiceMatches() : [];
+    $index = count($interfaces) > 1 ? dvm_report_xml_index() : null;
+    $html = '';
+    foreach ($interfaces as $iface) {
+        $xml = dvm_getXMLforInterface($iface, $index);
+        $label = dvm_report_html($iface);
+        if (!$xml) {
+            $html .= "<tr><td>".$label."</td><td colspan='10'><em>Error querying network interface</em></td></tr>";
+            continue;
         }
-    } else {
-        $returnStr .= "<tr>";
-        $returnStr .= "<td colspan='11'><em>Error Occured While Querying Network Interfaces</em></td>";
-        $returnStr .= "</tr>";
+        $rows = dvm_metric_rows($xml, $iface, $iface === $primary);
+        $cells = '<td>'.implode('</td><td>', array_merge(...$rows)).'</td>';
+        $active = dvm_isExistingInterface($iface, $existing);
+        if (!$active) {
+            $icon = 'fa-low-vision'; $title = 'Removed or Inactive Interface';
+        } elseif (strpos($cells, 'red-text') !== false) {
+            $icon = 'fa-circle red-orb'; $title = 'Monitored - Limits Exceeded';
+        } elseif (strpos($cells, 'dvm-threshold-error') !== false) {
+            $icon = 'fa-exclamation-triangle'; $title = 'Threshold status unavailable';
+        } elseif (strpos($cells, 'green-text') !== false) {
+            $icon = 'fa-circle green-orb'; $title = 'Monitored - Limits Not Exceeded';
+        } else {
+            $icon = 'fa-circle dvm-gray-orb'; $title = 'Monitored - No Limits';
+        }
+        if ($active && isset($matches[$iface])) {
+            $label .= "<span style='font-size:x-small;color:gray;'> ".$matches[$iface]."</span>";
+        }
+        $html .= $iface === $primary && count($interfaces) > 1 ? "<tr style='border:2px solid;'>" : '<tr>';
+        $html .= "<td><i class='dvmorbiconactive fa $icon' title='$title'></i>".$label.dvm_report_collected_label($iface).'</td>'.$cells.'</tr>';
     }
-    return $returnStr;
+    return $html;
+}
+
+function dvm_metric_rows($xml, $iface, $primary, $periods = ['5', 'h', 'd', 'm', 'y'])
+{
+    $rows = [];
+    foreach ($periods as $period) {
+        $row = [];
+        foreach (['rx', 'tx'] as $direction) {
+            $value = dvm_report_volume($xml, $period, $direction);
+            if ($period !== '5') {
+                $prefix = 'dvm_config_'.$period;
+                $value = $primary ? dvm_checkAgainstLimits($iface, $period, $GLOBALS[$prefix.'limit_'.$direction],
+                    $GLOBALS[$prefix.'unit_'.$direction], $direction, $value)
+                    : dvm_checkCustomLimits($iface, $period, $direction, $value);
+            }
+            $row[] = $value;
+        }
+        $rows[] = $row;
+    }
+    return $rows;
 }
 
 function dvm_checkCustomLimits($iface, $time, $mode, $str)
@@ -591,7 +417,7 @@ function dvm_checkCustomLimits($iface, $time, $mode, $str)
     $unknown = null;
     for ($i = 1; $i <= 6; $i++) {
         $prefix = 'dvm_config_custom'.$i.'_';
-        if (($GLOBALS[$prefix.'interface'] ?? null) !== $iface
+        if (dvm_report_identity($GLOBALS[$prefix.'interface'] ?? '') !== $iface
             || ($GLOBALS[$prefix.'time'] ?? null) !== $time
             || ($GLOBALS[$prefix.'mode'] ?? null) !== $mode) {
             continue;
@@ -605,82 +431,23 @@ function dvm_checkCustomLimits($iface, $time, $mode, $str)
 }
 
 function dvm_build_dashboard() {
-    $returnStr = "";
-    $dvm_metrics = [];
-
-    $dvm_5 = [];
-    $dvm_h = [];
-    $dvm_d = [];
-    $dvm_m = [];
-    $dvm_y = [];
-
-    $dvm_metrics = dvm_get_primary_metrics();
-
-    if($dvm_metrics) {
-        $dvm_5 = $dvm_metrics[0];
-        $dvm_h = $dvm_metrics[1];
-        $dvm_d = $dvm_metrics[2];
-        $dvm_m = $dvm_metrics[3];
-        $dvm_y = $dvm_metrics[4];
-
-        $returnStr .= "{$dvm_5[0]};{$dvm_5[1]};{$dvm_h[0]};{$dvm_h[1]};{$dvm_d[0]};{$dvm_d[1]};{$dvm_m[0]};{$dvm_m[1]};{$dvm_y[0]};{$dvm_y[1]}";
-    } else {
-        $returnStr .= "<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>;<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>";
-    }
-    return $returnStr;
+    $metrics = dvm_get_primary_metrics();
+    $error = "<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>";
+    return implode(';', $metrics ? array_merge(...$metrics) : array_fill(0, 10, $error));
 }
 
 function dvm_build_footer()
 {
-    global $dvm_config_hlimit_rx;
-    global $dvm_config_hunit_rx;
-    global $dvm_config_dlimit_rx;
-    global $dvm_config_dunit_rx;
-    global $dvm_config_mlimit_rx;
-    global $dvm_config_munit_rx;
-    global $dvm_config_ylimit_rx;
-    global $dvm_config_yunit_rx;
-    global $dvm_config_hlimit_tx;
-    global $dvm_config_hunit_tx;
-    global $dvm_config_dlimit_tx;
-    global $dvm_config_dunit_tx;
-    global $dvm_config_mlimit_tx;
-    global $dvm_config_munit_tx;
-    global $dvm_config_ylimit_tx;
-    global $dvm_config_yunit_tx;
-    global $dvm_config_primary;
-    global $dvm_config_footerformat;
-
-    $xml = dvm_getXMLforInterface($dvm_config_primary);
-
-    if($xml) {
-        switch ($dvm_config_footerformat) {
-            case '5':
-                $trafficRx = dvm_report_volume($xml, "5", "rx");
-                $trafficTx = dvm_report_volume($xml, "5", "tx");
-                break;
-            case 'h':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_rx, $dvm_config_hunit_rx, "rx", dvm_report_volume($xml, "h", "rx"));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "h", $dvm_config_hlimit_tx, $dvm_config_hunit_tx, "tx", dvm_report_volume($xml, "h", "tx"));
-                break;
-            case 'd':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_rx, $dvm_config_dunit_rx, "rx", dvm_report_volume($xml, "d", "rx"));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "d", $dvm_config_dlimit_tx, $dvm_config_dunit_tx, "tx", dvm_report_volume($xml, "d", "tx"));
-                break;
-            case 'm':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_rx, $dvm_config_munit_rx, "rx", dvm_report_volume($xml, "m", "rx"));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "m", $dvm_config_mlimit_tx, $dvm_config_munit_tx, "tx", dvm_report_volume($xml, "m", "tx"));
-                break;
-            case 'y':
-                $trafficRx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_rx, $dvm_config_yunit_rx, "rx", dvm_report_volume($xml, "y", "rx"));
-                $trafficTx = dvm_checkAgainstLimits($dvm_config_primary, "y", $dvm_config_ylimit_tx, $dvm_config_yunit_tx, "tx", dvm_report_volume($xml, "y", "tx"));
-                break;
-        }
+    global $dvm_config_primary, $dvm_config_footerformat;
+    $iface = dvm_report_identity($dvm_config_primary);
+    $xml = dvm_getXMLforInterface($iface);
+    $period = in_array($dvm_config_footerformat, ['5','h','d','m','y'], true) ? $dvm_config_footerformat : 'd';
+    if ($xml) {
+        [$trafficRx, $trafficTx] = dvm_metric_rows($xml, $iface, true, [$period])[0];
     } else {
-        $trafficRx = "<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>";
-        $trafficTx = "<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>";
+        $trafficRx = $trafficTx = "<i class='fa fa-times dvm-threshold-error' title='Error Querying Network Interface - Missing or Misspelled Primary Interface?'></i>";
     }
-    return("<i class='fa fa-arrow-down'></i> " . $trafficRx . " <i class='fa fa-arrow-up'></i> " . $trafficTx);
+    return "<i class='fa fa-arrow-down'></i> ".$trafficRx." <i class='fa fa-arrow-up'></i> ".$trafficTx;
 }
 
 function dvm_build_dashboard_mini() {
@@ -722,7 +489,7 @@ function dvm_build_dashboard_mini() {
 function dvm_widget_report($iface)
 {
     global $dvm_config_primary, $dvm_report_data_available, $dvm_report_samples;
-    $primary = html_entity_decode($dvm_config_primary, ENT_QUOTES, 'UTF-8');
+    $primary = dvm_report_identity($dvm_config_primary);
     // Keep inventory failure separate from availability of primary measurements.
     $available = $dvm_report_data_available;
     $interfaces = dvm_getInterfaces();
@@ -738,15 +505,7 @@ function dvm_widget_report($iface)
     } else {
         $xml = dvm_getXMLforInterface($iface);
         if (!$xml) return $result;
-        $rows = [];
-        foreach (['5', 'h', 'd', 'm', 'y'] as $period) {
-            $row = [];
-            foreach (['rx', 'tx'] as $direction) {
-                $value = dvm_report_volume($xml, $period, $direction);
-                $row[] = $period === '5' ? $value : dvm_checkCustomLimits($iface, $period, $direction, $value);
-            }
-            $rows[] = $row;
-        }
+        $rows = dvm_metric_rows($xml, $iface, false);
     }
     if ($rows) $result['response'] = implode(';', array_merge(...$rows));
     return $result + ($dvm_report_samples[$iface] ?? []);
@@ -759,7 +518,7 @@ if(!empty($_GET["mode"])) {
         $GLOBALS['dvm_report_samples'] = [];
         switch($_GET["mode"]) {
             case "history":
-                $primary = html_entity_decode($dvm_config_primary, ENT_QUOTES, 'UTF-8');
+                $primary = dvm_report_identity($dvm_config_primary);
                 $iface = $_GET['iface'] ?? $primary;
                 $period = $_GET['period'] ?? 'd';
                 $choices = array_values(array_unique(array_merge([$primary], dvm_getInterfaces() ?: [])));
@@ -838,8 +597,8 @@ if(!empty($_GET["mode"])) {
         }
         if (isset($dvm_retarr["success"])) {
             $dvm_retarr["success"]["dataAvailable"] = $dvm_report_data_available;
-            if (isset($GLOBALS['dvm_report_samples'][$GLOBALS['dvm_config_primary']])) {
-                $dvm_retarr["success"] += $GLOBALS['dvm_report_samples'][$GLOBALS['dvm_config_primary']];
+            if (isset($GLOBALS['dvm_report_samples'][dvm_report_identity($GLOBALS['dvm_config_primary'])])) {
+                $dvm_retarr["success"] += $GLOBALS['dvm_report_samples'][dvm_report_identity($GLOBALS['dvm_config_primary'])];
             }
         }
     }

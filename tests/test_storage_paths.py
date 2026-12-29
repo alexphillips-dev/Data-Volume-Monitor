@@ -196,8 +196,24 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(sorted(p.name for p in root.iterdir()), ['keep.txt'])
 
+    def reset_source(self, action):
+        source = (ROOT / 'source/etc/rc.d/rc.vnstat').read_text()
+        start = source.index('sync_file() {')
+        helpers = source[start:source.index('write_config() {', start)]
+        dispatch = source[source.index('# Serialize database mutations'):]
+        return (helpers + """
+PLGPATH=/boot/config/plugins/dvm
+DOCROOT=/usr/local/emhttp/plugins/dvm
+CONFIG=$PLGPATH/dvm.cfg
+CONFIGFILE=/etc/vnstat/vnstat.conf
+load_paths() { DATABASEDIR=$(./service database_path); }
+vnstat_stop() { ./service stop; }
+remove_database() { ./service remove_database; }
+write_config() { ./service write_config; }
+set -- """ + action + '\n' + dispatch).replace('/var/run/dvm/', 'fixture_runtime/').replace('/var/lock/', './').replace('/tmp/', './')
+
     def test_reset_config_preserves_custom_database_location(self):
-        source = (ROOT / 'source/usr/local/emhttp/plugins/dvm/scripts/resetconf').read_text()
+        source = self.reset_source('resetconf')
         with tempfile.TemporaryDirectory(prefix="dvm-reset-test-") as folder:
             root = Path(folder)
             for name in ['fixture_boot/vnstat', 'fixture_source/vnstat', 'fixture_runtime']:
@@ -222,7 +238,7 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             self.assertIn('custom persisted helper', (root / 'fixture_runtime/custom-helper.sh').read_text())
 
     def test_reset_all_keeps_selected_location_and_does_not_reselect_old_history(self):
-        source = (ROOT / 'source/usr/local/emhttp/plugins/dvm/scripts/resetall').read_text()
+        source = self.reset_source('resetall')
         with tempfile.TemporaryDirectory(prefix="dvm-reset-test-") as folder:
             root = Path(folder)
             for name in ['fixture_boot/vnstat', 'fixture_source/vnstat', 'fixture_runtime', 'active_database', 'default_database']:
@@ -239,6 +255,23 @@ record_restore_status() { printf '%s\n' "$1" > "$(dirname "$PLGPATH")/restore-st
             service.write_text('#!/bin/bash\ncase "$1" in database_path) echo /mnt/cache/active_database;; remove_database) rm -f active_database/vnstat.db;; esac\nexit 0\n', newline='\n')
             service.chmod(0o755)
             source = source.replace('/etc/rc.d/rc.vnstat', './service').replace('/boot/config/plugins/dvm', 'fixture_boot').replace('/usr/local/emhttp/plugins/dvm', 'fixture_source').replace('/etc/vnstat', 'fixture_runtime').replace('/tmp/dvm*notified', 'fixture_notified*')
+            for failure in ('missing', 'stop', 'sync', 'cleanup', 'locked'):
+                with self.subTest(failure=failure):
+                    defaults = root/'fixture_source/default.cfg'
+                    previous = root/'fixture_boot/dvm.cfg'
+                    previous.write_text('SERVICE=enable\n')
+                    if failure == 'missing': defaults.rename(root/'saved')
+                    prefix = 'php() { return ' + ('1' if failure == 'cleanup' else '0') + '; }\n'
+                    if failure == 'sync': prefix += 'sync_failure() { return 1; }\n'
+                    if failure == 'locked': prefix += 'flock() { return 1; }\n'
+                    trial = source.replace('./service write_config', 'sync_failure') if failure == 'sync' else source
+                    if failure == 'stop': trial = trial.replace('./service stop', 'return 1')
+                    result = subprocess.run([BASH], input=prefix+trial, text=True, capture_output=True, cwd=root)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertEqual(previous.read_text(), 'SERVICE=enable\n')
+                    self.assertTrue((root/'active_database/vnstat.db').exists())
+                    self.assertTrue((root/'fixture_boot/vnstat.previous.tar').exists())
+                    if failure == 'missing': (root/'saved').rename(defaults)
             result = subprocess.run([BASH], input='chown() { :; }\nphp() { printf "%s\\n" "$*" > outcome-cleanup; }\n' + source, text=True, capture_output=True, cwd=root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / 'outcome-cleanup').read_text().strip(), 'fixture_source/include/dvm_outcome_store.php clear')

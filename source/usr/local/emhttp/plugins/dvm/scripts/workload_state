@@ -6,7 +6,7 @@
 # changes. A missing record can never authorize a start or reconnect.
 dvm_receipt() {
     local file="$1" operation="$2" key digest
-    key=$(printf '%s\0' "$CONFIG_VERSION" "$3" "$4" | sha256sum) || return 1
+    key=$(printf '%s\0' "$OWNERSHIP_VERSION" "$3" "$4" | sha256sum) || return 1
     digest=${key%% *}
     [[ "$digest" =~ ^[a-f0-9]{64}$ ]] && [ ! -L "$file" ] || return 1
     if [ "$operation" = record ]; then
@@ -45,6 +45,7 @@ dvm_owned_docker() {
         return
     fi
     # Use the verified ID even if the configured name is reassigned.
+    dvm_current docker || { OWNED_RESULT=75; return 1; }
     docker "$operation" "$id" 2>&1 | logger -t dvm-notify
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 1
     after=$(dvm_docker_snapshot "$id") || return 1
@@ -68,7 +69,7 @@ dvm_link_state() {
 }
 
 dvm_owned_vm() {
-    local target="$1" operation="$2" file="$3" uuid instance listing iface mac index state token
+    local target="$1" operation="$2" file="$3" uuid instance listing link_iface mac index state token
     local failed=0 changed=0 found=0
     OWNED_RESULT=1
     if [ "$operation" = up ] && [ ! -s "$file" ]; then OWNED_RESULT=skipped; return; fi
@@ -77,21 +78,23 @@ dvm_owned_vm() {
     instance=$(virsh domid "$uuid" 2>/dev/null) || return 1
     [[ "$instance" =~ ^[0-9]+$ ]] || return 1
     listing=$(LC_ALL=C virsh domiflist "$uuid" 2>/dev/null) || return 1
-    while read -r iface mac; do
-        [ -n "$iface" ] || continue
+    while read -r link_iface mac; do
+        [ -n "$link_iface" ] || continue
         found=1
-        if [[ ! "$mac" =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]] || [[ "$iface" == */* ]] ||
-           ! read -r index < "/sys/class/net/$iface/ifindex" || [[ ! "$index" =~ ^[0-9]+$ ]]; then
+        if [[ ! "$mac" =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]] || [[ "$link_iface" == */* ]] ||
+           ! read -r index < "/sys/class/net/$link_iface/ifindex" || [[ ! "$index" =~ ^[0-9]+$ ]]; then
             failed=1
             continue
         fi
-        token="$uuid $instance $iface $index $mac"
+        token="$uuid $instance $link_iface $index $mac"
         if [ "$operation" = up ] && ! dvm_receipt "$file" match "$target" "$token"; then continue; fi
         state=$(dvm_link_state "$uuid" "$mac") || { failed=1; continue; }
         if [ "$state" = "$operation" ]; then
             if [ "$operation" = up ]; then dvm_receipt "$file" forget "$target" "$token" || failed=1; fi
             continue
         fi
+        dvm_current vm || { OWNED_RESULT=75; return 1; }
+        MEASURED_AT=-1
         if [ "$(virsh domid "$uuid" 2>/dev/null)" != "$instance" ] ||
            ! virsh domif-setlink "$uuid" "$mac" "$operation" >/dev/null 2>&1 ||
            [ "$(dvm_link_state "$uuid" "$mac")" != "$operation" ]; then

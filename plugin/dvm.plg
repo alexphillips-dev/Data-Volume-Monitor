@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.29.01">
+<!ENTITY version   "2026.12.29.02">
 <!ENTITY launch    "Settings/DVMsettings">
 <!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.29.01-x86_64-1">
-<!ENTITY plgMD5    "60ad30ebb965d54bac4368bc99ed0ce4">
+<!ENTITY plgNAME   "dvm-2026.12.29.02-x86_64-1">
+<!ENTITY plgMD5    "b3f6cd924ea4da2008f98faae16e9b04">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,14 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.29.02
+- Check the vnStat schema and traffic data before accepting a backup or restore. Refuse unexpected flash destinations and incomplete purge settings. Preserve any SQLite companion files for recovery.
+- Stage reset defaults and restore settings on a failed sync. Reset All clears history only after configuration sync. Keep an independent backup before resetting.
+- Show a Settings warning when DVM cannot verify a save. Skip unchanged configuration copies and cron reloads.
+- Recheck conditions between workload actions. Retry only the failure reviewed in Diagnostics. Earlier outcomes remain visible without a retry button. Restarting DVM and changing display options preserve verified recovery state within the same boot.
+- Prevent a previous secondary assignment from suppressing a new alarm. Reduce repeated threshold and cleanup queries.
+- Load traffic overviews in a single batch, verify interface names and refresh report images after new collections. Traffic Analytics now uses the active theme and cleans up chart controls when reopened.
+- Refresh open Settings pages after updating. Review any outstanding workload changes from older versions manually.
 ###2026.12.29.01
 - Protect traffic history by refusing backups with pending SQLite journals and pausing restores when orphaned database files remain. Preserve those files for recovery.
 - Keep alarms separate when the primary interface changes. Preserve verified Docker and VM changes through failed or deferred recovery and repeated crossings. Ignore disabled and ineligible secondary rules when checking workload conflicts.

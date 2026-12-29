@@ -19,17 +19,23 @@ function query_result($command) {
         return $failure === 'interfaces' ? ['', 1] : ['Interfaces in database: eth0 eth1', 0];
     }
     if (strpos($command, '--xml') !== false) {
+        $name = $failure !== 'alias' && strpos($command,'eth1') !== false ? 'eth1' : 'eth0';
         if ($failure === 'xml' || ($failure === 'partial' && strpos($command, 'eth1') !== false)) return ['', 1];
         if ($failure === 'malformed') return ['not XML', 0];
         if ($failure === 'missing-traffic') return ['<vnstat xmlversion="2"><interface /></vnstat>', 0];
         $now = time();
-        return ['<vnstat xmlversion="2"><interface name="eth0"><updated><timestamp>'.$now.'</timestamp></updated><traffic><hours><hour><timestamp>'.$now.'</timestamp><rx>10</rx><tx>20</tx></hour></hours></traffic></interface></vnstat>', $failure === 'xml-exit-error' ? 1 : 0];
+        $node = '<interface name="'.$name.'"><updated><timestamp>'.$now.'</timestamp></updated><traffic><hours><hour><timestamp>'.$now.'</timestamp><rx>10</rx><tx>20</tx></hour></hours></traffic></interface>';
+        if (strpos($command, ' -i ') === false && $failure !== 'partial') {
+            $node .= str_replace('name="eth0"', 'name="eth1"', $node);
+        }
+        return ['<vnstat xmlversion="2">'.$node.'</vnstat>', $failure === 'xml-exit-error' ? 1 : 0];
     }
     if (strpos($command, 'find /sys') !== false) return ["/sys/class/net/eth0\n/sys/class/net/eth1", 0];
     if ($failure === 'textquery' || ($failure === 'imagequery' && strpos($command, 'vnstati ') === 0)) return ['query failed', 1];
     if ($failure === 'empty-text') return ['', 0];
     return ['fixture traffic output', 0];
 }
+function dvm_report_image_path($iface, $period) { return sys_get_temp_dir().'/'.dvm_report_image_name($iface, $period); }
 function shell_exec($command) { return query_result($command)[0]; }
 function exec($command, &$output, &$status) {
     list($text, $status) = query_result($command);
@@ -57,6 +63,8 @@ foreach (['h', 'd', 'm', 'y'] as $period) foreach (['rx', 'tx'] as $direction) {
     $GLOBALS['dvm_config_'.$period.'unit_'.$direction] = 'B';
 }
 for ($i=1; $i<=6; $i++) $GLOBALS['dvm_config_custom'.$i.'_interface'] = 'noiface';
+$failure = 'alias';
+check(response('widget','eth1')['dataAvailable'] === false, 'Wrong interface alias accepted');
 $failure = 'xml';
 check((response('dashboard')['dataAvailable'] ?? null) === false, 'Whole measurement failure was not typed unavailable');
 foreach (['dashboard', 'dashboardmini', 'footer', 'report', 'lightreport'] as $mode) {

@@ -73,9 +73,11 @@ php() { return 0; }
         script = self.mocks + '\nCONFIGFILE=/dev/null\nDAEMON=vnstatd\ncalls=0\npgrep() { calls=$((calls+1)); [ "$calls" -gt 1 ]; }\n'
         result = self.run_shell(script + self.functions() + "\nvnstat_start\n")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("UNEXPECTED_DELETE", result.stdout)
         script = self.mocks + '\nDAEMON=vnstatd\nrunning=1\npgrep() { [ "$running" -eq 1 ]; }\nkillall() { running=0; return 0; }\n'
         result = self.run_shell(script + self.functions() + "\nvnstat_stop\n")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("UNEXPECTED_DELETE", result.stdout)
 
     def test_restart_does_not_start_after_failed_stop(self):
         script = self.mocks + '\nDAEMON=vnstatd\npgrep() { return 0; }\n'
@@ -144,6 +146,46 @@ apply_service
             self.assertNotIn('unexpected', result.stdout)
             self.assertFalse(cron.exists())
             self.assertEqual(config.read_bytes(), (runtime / 'dvm.cfg').read_bytes())
+            before = (runtime / 'dvm.cfg').stat()
+            repeated = self.run_shell(script)
+            self.assertEqual(repeated.returncode, 0, repeated.stderr)
+            self.assertNotIn('scheduled', repeated.stdout)
+            self.assertEqual(before.st_mtime_ns, (runtime / 'dvm.cfg').stat().st_mtime_ns)
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('php'), 'Requires Linux PHP and flock')
+    def test_native_apply_requires_verified_save_runtime_and_service(self):
+        root = Path(self.temp.name)
+        plugin = ROOT/'source/usr/local/emhttp/plugins/dvm'
+        include = (plugin/'include/dvm_validate_limits.php').read_text()
+        include = include.replace('__DIR__', repr(str(plugin/'include'))).replace('/var/lock/', str(root)+'/').replace('/var/run/dvm', str(root))
+        form = root/'form.php'
+        form.write_text("<?php\n$save=true; $keys=['SERVICE'=>'enable', 'PRIMARY'=>'eth0']; $default=['SERVICE'=>'disable'];\n"
+                        "$_POST=['#default'=>'Default','#command'=>'apply_service','SERVICE'=>'enable'];\n" +
+                        include.split('<?php',1)[1] + "\necho $_POST['#arg'][0];\n")
+        expected = subprocess.check_output(['php', form], text=True)
+        pending = root/'apply-pending'
+        self.assertTrue(pending.exists())
+        self.assertEqual(len(expected), 64)
+        rc = RC.read_text()
+        script = rc[rc.index('verify_saved() {'):].replace('/var/lock/', str(root)+'/').replace('/var/run/dvm/', str(root)+'/').replace('/etc/vnstat/dvm.cfg',str(root/'runtime'))
+        for case in ('flash','sync','runtime','daemon','success'):
+            with self.subTest(case=case):
+                (root/'flash').write_text('SERVICE="disable"\nPRIMARY="eth0"\n' if case!='flash' else 'SERVICE=enable\n')
+                (root/'runtime').write_text('previous')
+                prefix = f"""
+CONFIG="{root}/flash"
+set -- apply_service normal {expected}
+apply_service() {{
+  echo called
+  [ '{case}' != sync ] || return 1
+  if [ '{case}' != runtime ]; then cp "$CONFIG" "{root}/runtime"; fi
+}}
+check_daemon() {{ DVM_RUNNING={int(case=='daemon')}; }}
+"""
+                result = self.run_shell(prefix+script)
+                self.assertEqual(result.returncode == 0, case=='success', result.stderr)
+                self.assertEqual(pending.exists(), case!='success')
+                self.assertEqual('called' in result.stdout, case!='flash')
 
     def test_wrappers_preserve_failure(self):
         for name in ("start", "stop", "restart", "write_config", "apply_service"):
@@ -206,11 +248,10 @@ apply_service
                     self.assertIn(expected, result.stdout)
                     self.assertEqual('RESTORE' in result.stdout, enabled == 'enable' and status == 0)
 
-    def test_outcome_cleanup_failure_aborts_reset_and_uninstall_before_deletion(self):
+    def test_outcome_cleanup_failure_aborts_uninstall_before_deletion(self):
         self.daemon.write_text('#!/bin/bash\ncase "$1" in database_path) echo /fixture/database;; remove_database) echo UNEXPECTED_DB_DELETE;; esac\nexit 0\n', newline='\n')
-        reset = (ROOT / 'source/usr/local/emhttp/plugins/dvm/scripts/resetall').read_text().split('echo "Deleting existing')[0]
         uninstall = ET.parse(ROOT / 'plugin/dvm.plg').getroot().find('./FILE[@Method="remove"]/INLINE').text
-        for operation, script in [('reset', reset), ('uninstall', uninstall)]:
+        for operation, script in [('uninstall', uninstall)]:
             with self.subTest(operation=operation):
                 result = self.run_shell(self.mocks + '\nphp() { echo "OUTCOME_CLEAR $*"; return 31; }\n' + self.replace_service(script))
                 self.assertNotEqual(result.returncode, 0, result.stdout)

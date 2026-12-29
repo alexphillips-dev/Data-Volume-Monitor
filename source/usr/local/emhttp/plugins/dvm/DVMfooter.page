@@ -54,7 +54,7 @@ Link="nav-user"
 <?require_once '/usr/local/emhttp/plugins/dvm/include/dvm_config.php';?>
 <script src="/plugins/dvm/js/dvm-poll.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-poll.js');?>"></script>
 
-<?if($dvm_config_running && $dvm_config_footer == "enable" && !empty($dvm_config_primary)):?>
+<?if($dvm_config_running && $dvm_config_footer == "enable" && $dvm_config_primary !== ''):?>
 <?
 $dvm_footer_descr = "";
 switch ($dvm_config_footerformat) {
@@ -111,7 +111,7 @@ $(function()
 </script>
 <?endif;?>
 
-<?if(stripos($path, "dashboard") !== false && $dvm_config_running && $dvm_config_dashb == "enable" && !empty($dvm_config_primary)):?>
+<?if(stripos($path, "dashboard") !== false && $dvm_config_running && $dvm_config_dashb == "enable" && $dvm_config_primary !== ''):?>
 <link rel="stylesheet" href="/plugins/dvm/css/dvm-dashboard.css?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/css/dvm-dashboard.css');?>">
 <script src="/plugins/dvm/js/dvm-dashboard.js?v=<?=hash_file('sha256', '/usr/local/emhttp/plugins/dvm/js/dvm-dashboard.js');?>"></script>
 <?

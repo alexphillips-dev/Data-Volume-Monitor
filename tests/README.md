@@ -6,6 +6,12 @@ vnStat suite extracts the bundled binaries into a temporary directory, creates
 an isolated SQLite database with `--initdb`, and exits without starting a daemon.
 Do not run installation, removal, or reset scripts directly to test them.
 
+The native fixtures also check incomplete schemas, conflicting backup destinations,
+purge protection with empty settings and changed PNG bytes between successive
+collections. Lifecycle fixtures exercise failed resets and Settings readback
+with redirected paths. Notifier fixtures cover changed scripts during workload
+operations, superseded retry attempts and recovery across presentation changes.
+
 ## Requirements and commands
 
 The complete suite needs Linux, Python 3.12+, Bash, `flock`, PHP 8.3 CLI with
