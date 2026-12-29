@@ -3,14 +3,14 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "dvm">
 <!ENTITY author    "alexphillips-dev">
-<!ENTITY version   "2026.12.29.03">
+<!ENTITY version   "2026.12.29.04">
 <!ENTITY launch    "Settings/DVMsettings">
-<!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/main">
+<!ENTITY gitURL    "https://raw.githubusercontent.com/alexphillips-dev/Data-Volume-Monitor/dev">
 <!ENTITY pluginURL "&gitURL;/plugin/&name;.plg">
 <!ENTITY pkgURL    "&gitURL;/packages">
 <!ENTITY plgPATH   "/boot/config/plugins/&name;">
-<!ENTITY plgNAME   "dvm-2026.12.29.03-x86_64-1">
-<!ENTITY plgMD5    "b15ae253139c7691033a28a3d6c4a1c6">
+<!ENTITY plgNAME   "dvm-2026.12.29.04-x86_64-1">
+<!ENTITY plgMD5    "4b00741ab6872242fb3b056263f88c61">
 <!ENTITY emhttp    "/usr/local/emhttp/plugins/&name;">
 ]>
 
@@ -18,6 +18,8 @@
 
 <CHANGES>
 ## Data Volume Monitor
+###2026.12.29.04
+- Synchronize Stable 2026.12.29.03 with Development and restore the Development installer, package and update URLs. This build includes the same runtime changes as Stable.
 ###2026.12.29.03
 - **Dashboard** — Follow live download and upload rates over 60 seconds. Inspect samples with the pointer or arrow keys and switch interfaces temporarily without changing alerts or the footer. The responsive widget follows the active theme, with solid download and dashed upload lines. Sampling pauses when hidden or collapsed.
 - **Traffic reports** — See collection times and distinguish missing data from zero. Last 5 Minutes stays visible across normal save delays. Open individual reports on demand, keep usable results on refresh errors and see newly generated images after collection. Overview queries now batch interfaces and verify their names.
